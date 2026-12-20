@@ -930,6 +930,13 @@ void main_switch_zone_set(long zone_set_index)
     chud_messaging_special_load(load);
 }
 
+#if !defined(_XBOX) || defined(__clang__)
+// Suppress sub-tick (> 30 Hz) frame publication immediately after a zone-set / BSP switch or
+// checkpoint revert until at least one simulation tick has executed on the new zone state,
+// matching retail 30 Hz behavior so the render thread never draws a 0-tick transitional frame.
+static bool g_main_zone_set_just_switched = false;
+#endif
+
 // @address 0x1a9fd8 ?main_set_active_zone_set@@YAXH@Z
 void main_set_active_zone_set(int actor_index)
 {
@@ -2619,6 +2626,8 @@ static __forceinline bool main_bink_playback_enabled()
 }
 #if !defined(_XBOX) || defined(__clang__)
 extern "C" unsigned long port_d3d_vertical_blank_rate(void);
+extern "C" unsigned long port_d3d_frame_interpolation(void);
+extern "C" int port_config_fast_sim(void);
 #endif
 
 // @address 0x1a9940 main_update_idle_tasks
@@ -2856,9 +2865,17 @@ void main_loop_body()
             // tmp/probe (GAME-CHANGES M2): a frame is published (drawn) only when one of these flags is set, and a
             // frame between two ticks sets none (flag 0 is "ticks ran"), so the frame rate never exceeds the tick rate.
             // Above 30 frames a second every frame in which game time advanced is published (flag 4, unused by the
-            // game).
-            if (time_advanced && port_d3d_frames_between_ticks())
+            // game). Right after a zone-set switch or revert, wait for at least one tick to run on the new zone state
+            // before resuming sub-tick publishes (matching retail 30 Hz).
+            if (g_main_zone_set_just_switched)
+            {
+                if (game_ticks_elapsed > 0)
+                    g_main_zone_set_just_switched = false;
+            }
+            else if (time_advanced && port_d3d_frames_between_ticks())
+            {
                 g_main_gamestate_timing_data->flags.set(4, true);
+            }
 #endif
             g_main_gamestate_timing_data->total += game_seconds_elapsed;
             g_main_gamestate_timing_data->last_sample += game_ticks_elapsed;
@@ -2910,6 +2927,9 @@ void main_loop_body()
             network_send();
             rumble_clear_all_now();
             g_main_gamestate_timing_data->flags.set(5, true);
+#if !defined(_XBOX) || defined(__clang__)
+            g_main_zone_set_just_switched = false;
+#endif
             if (main_time_halted()) sound_idle(); else sound_render();
         }
 #if !defined(_XBOX) || defined(__clang__)
@@ -2982,7 +3002,10 @@ void main_loop()
     do {
         __int64 frame = main_loop_rasterizer_frame();
 #if !defined(_XBOX) || defined(__clang__)
-        if (!disable_main_loop_throttle && frame == last_frame && port_d3d_vertical_blank_rate() < 1000) {
+        const bool qpc_paced =
+            port_d3d_vertical_blank_rate() >= 1000 ||
+            (port_d3d_frame_interpolation() != 0 && !port_config_fast_sim() && !port_config_visual_deterministic());
+        if (!disable_main_loop_throttle && frame == last_frame && !qpc_paced) {
 #else
         if (!disable_main_loop_throttle && frame == last_frame) {
 #endif
@@ -3188,6 +3211,9 @@ void main_loop_process_global_state_changes()
         main_globals.game_change_requested = 0;
         main_globals.zone_change_requested = 0;
         main_globals.revert_requested = 0;
+#if !defined(_XBOX) || defined(__clang__)
+        g_main_zone_set_just_switched = true;
+#endif
     }
     if (main_globals.save_requested != 0)
         main_reset_map_private();
@@ -3211,6 +3237,9 @@ void main_loop_process_global_state_changes()
     {
         game_state_load_from_compressed_buffer(&game_state_globals.compressed, 1, 1, 0);
         main_globals.play_requested = 0;
+#if !defined(_XBOX) || defined(__clang__)
+        g_main_zone_set_just_switched = true;
+#endif
     }
     if (game_state_globals.compressed.acquire_requested != 0)
         game_state_try_and_get_compressed_buffer(&game_state_globals.compressed);
@@ -3222,11 +3251,24 @@ void main_loop_process_global_state_changes()
             main_game_load_panic();
         main_globals.active_flag = 0;
         main_globals.active_index = -1;
+#if !defined(_XBOX) || defined(__clang__)
+        g_main_zone_set_just_switched = true;
+#endif
     }
     if (main_globals.secondary_flag != 0)
+    {
         main_switch_zone_set_private();
+#if !defined(_XBOX) || defined(__clang__)
+        g_main_zone_set_just_switched = true;
+#endif
+    }
     if (main_globals.dirty != 0)
+    {
         main_update_scenario_bits();
+#if !defined(_XBOX) || defined(__clang__)
+        g_main_zone_set_just_switched = true;
+#endif
+    }
     if (main_globals.reset_requested != 0)
     {
         chud_messaging_special_save(false);

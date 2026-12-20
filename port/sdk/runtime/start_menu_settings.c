@@ -49,8 +49,10 @@ static const port_setting_descriptor k_graphics_rows[] = {
       { "512", "1024", "2048" }, { "Original (512)", "High (1024)", "Ultra (2048)" } },
     { PORT_SETTING_SPLITSCREEN_QUALITY, "Split-Screen Quality", "Keeps full single-player graphics detail in split-screen instead of console reductions.",
       { "0", "1" }, { "Original", "Full" } },
+#ifndef __ANDROID__
     { PORT_SETTING_SHADER_PACK, "Shader Pack", "Switch live between Original and Performance shaders (also F10).",
       { "0", "1" }, { "Original", "Performance" } },
+#endif
 };
 
 static const port_setting_descriptor k_gameplay_rows[] = {

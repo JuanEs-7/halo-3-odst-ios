@@ -17,7 +17,9 @@
 #   shell        Open an interactive shell inside the pinned build image
 #
 # Environment:
-#   ODST_VERSION             Version string stamped into packages (default: git describe --tags --always)
+#   ODST_VERSION             Version string stamped into packages (default: exact vX.Y.Z git tag, else PORT_RELEASE_VERSION in port_release_notes.h)
+#   ODST_ALLOW_DEV_VERSION   Set to 1 to allow non-semver versions in package targets (never use for GitHub releases)
+#   ODST_ALLOW_VERSION_MISMATCH  Set to 1 to allow ODST_VERSION to differ from PORT_RELEASE_VERSION in port_release_notes.h
 #   FLATPAK_RUNTIME_VERSION  Freedesktop Platform branch for Flatpak (default: 25.08)
 #   BUILD_TYPE               CMake build type (default: RelWithDebInfo for dev targets, Release for packages)
 #   JOBS                     Parallel build jobs (default: 8)
@@ -57,7 +59,37 @@ jobs=${JOBS:-8}
 clean=${CLEAN:-0}
 out_dir=${OUT_DIR:-build-pc/dist}
 fp_rt=${FLATPAK_RUNTIME_VERSION:-25.08}
-version=${ODST_VERSION:-$(git -C "$repo" describe --tags --always --dirty 2>/dev/null || echo dev)}
+port_release_version=$(sed -n 's/^[[:space:]]*#define[[:space:]]\+PORT_RELEASE_VERSION[[:space:]]\+"\(v[0-9][^"]*\)".*/\1/p' "$repo/port/sdk/include/port_release_notes.h" 2>/dev/null | head -n1 || true)
+exact_tag=$(git -C "$repo" describe --tags --exact-match 2>/dev/null || true)
+if [[ -n ${ODST_VERSION:-} ]]; then
+  version=$ODST_VERSION
+elif [[ $exact_tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-(alpha|beta|rc)(\.[0-9]+)*)?$ ]]; then
+  version=$exact_tag
+elif [[ -n $port_release_version ]]; then
+  version=$port_release_version
+else
+  version=$(git -C "$repo" describe --tags --always --dirty 2>/dev/null || echo dev)
+fi
+
+case $target in
+  appimage|flatpak|windows-exe|windows-zip|release)
+    if [[ ${ODST_ALLOW_DEV_VERSION:-0} != 1 ]]; then
+      if [[ ! $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-(alpha|beta|rc)(\.[0-9]+)*)?$ ]]; then
+        echo "build.sh: ERROR: refusing to build release package '$target' with non-semver version '$version'." >&2
+        echo "  Raw commit hashes or -dirty strings break update-windows.ps1 and AppRun auto-updaters." >&2
+        echo "  Set ODST_VERSION=vX.Y.Z matching PORT_RELEASE_VERSION in port/sdk/include/port_release_notes.h" >&2
+        echo "  (or set ODST_ALLOW_DEV_VERSION=1 only for local non-release testing)." >&2
+        exit 2
+      fi
+      if [[ -n $port_release_version && ${ODST_ALLOW_VERSION_MISMATCH:-0} != 1 && $version != "$port_release_version" ]]; then
+        echo "build.sh: ERROR: package version '$version' != PORT_RELEASE_VERSION '$port_release_version' (port/sdk/include/port_release_notes.h)." >&2
+        echo "  Update PORT_RELEASE_VERSION (and release notes) or pass ODST_VERSION=$port_release_version" >&2
+        echo "  (or set ODST_ALLOW_VERSION_MISMATCH=1 to override)." >&2
+        exit 2
+      fi
+    fi
+    ;;
+esac
 source_date_epoch=${SOURCE_DATE_EPOCH:-$(git -C "$repo" log -1 --format=%ct 2>/dev/null || echo 1700000000)}
 
 if [[ -n ${BUILD_TYPE:-} ]]; then
@@ -163,7 +195,7 @@ fi
 
     stage_pipeline_keys() {
       local dest=$1 file perf_pack=""
-      for file in /src/port/data/pipeline_keys.bin /src/port/data/*pipeline_keys.v2.*.bin; do
+      for file in /src/port/data/pipeline_keys.bin /src/port/packaging/android/assets/*pipeline_keys.v2.*.bin; do
         [[ ! -f $file ]] || install -m644 "$file" "$dest/"
       done
       for file in \
@@ -422,6 +454,10 @@ fi
 
       local ver_out
       ver_out=$("$out_img" --appimage-extract-and-run --version)
+      if [[ $ver_out != *" $version "* && $ver_out != *" $version" ]]; then
+        echo "VERIFY FAIL: AppImage --version [$ver_out] does not match expected [$version]" >&2
+        exit 1
+      fi
       echo "    [ok] AppImage --version: $ver_out"
       (cd "$dist" && sha256sum Halo3ODST-x86_64.AppImage > Halo3ODST-x86_64.AppImage.sha256)
       echo "==> Built $out_img ($(du -h "$out_img" | cut -f1))"
@@ -431,6 +467,12 @@ fi
       local archive="Halo3ODST-${version//[^[:alnum:]._-]/_}-Linux-x86_64.tar.gz"
       tar --sort=name --owner=0 --group=0 --numeric-owner -C "$appdir" -cf - . | gzip -n > "$dist/$archive"
       tar -xzOf "$dist/$archive" ./recomplauncher.json | cmp - /src/recomplauncher.json
+      local tar_ver
+      tar_ver=$(tar -xzOf "$dist/$archive" ./usr/share/halo3-odst/VERSION | tr -d "\r\n")
+      if [[ $tar_ver != "$version" ]]; then
+        echo "VERIFY FAIL: $archive VERSION=$tar_ver != expected $version" >&2
+        exit 1
+      fi
       touch -d "@$SOURCE_DATE_EPOCH" "$dist/$archive"
       (cd "$dist" && sha256sum "$archive" > "$archive.sha256")
       echo "==> Built $dist/$archive ($(du -h "$dist/$archive" | cut -f1))"
@@ -592,7 +634,13 @@ EOF
       cp "$tmp_zip" "$out_zip"
       touch -d "@$SOURCE_DATE_EPOCH" "$out_zip"
       unzip -tq "$out_zip"
-      echo "    [ok] Halo3ODST-Windows-Portable.zip integrity verified"
+      local zip_ver
+      zip_ver=$(unzip -p "$out_zip" VERSION | tr -d "\r\n")
+      if [[ $zip_ver != "$version" ]]; then
+        echo "VERIFY FAIL: Halo3ODST-Windows-Portable.zip VERSION=$zip_ver != expected $version" >&2
+        exit 1
+      fi
+      echo "    [ok] Halo3ODST-Windows-Portable.zip integrity & VERSION ($zip_ver) verified"
       (cd "$dist" && sha256sum Halo3ODST-Windows-Portable.zip > Halo3ODST-Windows-Portable.zip.sha256)
       echo "==> Built $out_zip ($(du -h "$out_zip" | cut -f1))"
       cat "$dist/Halo3ODST-Windows-Portable.zip.sha256"

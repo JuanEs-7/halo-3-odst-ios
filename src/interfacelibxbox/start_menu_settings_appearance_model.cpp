@@ -156,7 +156,15 @@ private:
     template<typename t_visit> long visit_selections(t_visit visit) const
     {
         long handle = 0;
-        for (long model = 0; model < k_appearance_character_group_count; ++model)
+        long model_begin = 0;
+        long model_end = k_appearance_character_group_count;
+        if (m_name == _start_menu_string_helmet)
+        {
+            const long choice = m_profile ? m_profile->customization.player_model_choice : 0;
+            model_begin = (unsigned long)choice < k_appearance_character_group_count ? choice : 0;
+            model_end = model_begin + 1;
+        }
+        for (long model = model_begin; model < model_end; ++model)
         {
             const auto *character = get_multiplayer_customized_model_character((e_player_model_choice)model);
             if (!character)
@@ -321,9 +329,17 @@ static void apply_focused_appearance_selection(c_gui_screen_widget *screen, s_pl
                 data->get_integer_value(handle, _string_id_value, &value) &&
                 (unsigned long)model < k_appearance_character_group_count)
             {
-                appearance.model_choice = (signed char)model;
-                const long region = list->m_name == _string_id_body ? k_appearance_body_region : k_appearance_helmet_region;
-                appearance.model_permutations[model][region] = (unsigned char)value;
+                if (list->m_name == _string_id_body)
+                {
+                    appearance.model_choice = (signed char)model;
+                    appearance.model_permutations[model][k_appearance_body_region] = (unsigned char)value;
+                }
+                else
+                {
+                    const long current_model = (unsigned long)appearance.model_choice < k_appearance_character_group_count
+                        ? appearance.model_choice : 0;
+                    appearance.model_permutations[current_model][k_appearance_helmet_region] = (unsigned char)value;
+                }
             }
         }
     }
