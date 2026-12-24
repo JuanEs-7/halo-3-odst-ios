@@ -16,8 +16,10 @@ jobs:
         include:
           - target: device
             moltenvk: ios-arm64
+            package: --pattern MoltenVK-ios.tar
           - target: simulator
             moltenvk: ios-arm64_x86_64-simulator
+            package: --pattern MoltenVK-iossimulator.tar --pattern MoltenVK-all.tar
             arguments: --simulator
     steps:
       - uses: actions/checkout@v4
@@ -40,8 +42,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir "$RUNNER_TEMP/moltenvk" && cd "$RUNNER_TEMP/moltenvk"
-          gh release download --repo KhronosGroup/MoltenVK --pattern MoltenVK-ios.tar
-          tar xf MoltenVK-ios.tar
+          gh release view --repo KhronosGroup/MoltenVK --json tagName,assets --jq '.tagName, .assets[].name'
+          gh release download --repo KhronosGroup/MoltenVK ${{ matrix.package }}
+          for archive in *.tar; do tar xf "$archive"; done
+          find "$PWD" -name MoltenVK.framework
           framework=$(find "$PWD" -path '*dynamic*/${{ matrix.moltenvk }}/MoltenVK.framework' -type d | head -1)
           test -n "$framework"
           echo "MOLTENVK=$framework" >> "$GITHUB_ENV"
