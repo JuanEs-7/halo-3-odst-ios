@@ -10,6 +10,16 @@ xcrun simctl install "$device" "$app" || exit 1
 documents=$(xcrun simctl get_app_container "$device" $id data)/Documents
 mkdir -p "$documents"
 failed=0
+# The simulator's Metal service crashes on MoltenVK's argument buffers. Devices have no such service.
+export SIMCTL_CHILD_MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0
+
+picture() { # NAME
+    xcrun simctl io "$device" screenshot "$work/$1.png" > /dev/null 2>&1
+    sips -r 270 -Z 1000 -s format jpeg -s formatOptions 60 "$work/$1.png" --out "$work/$1.jpg" > /dev/null
+    echo "--- picture $1"
+    base64 -i "$work/$1.jpg"
+    echo "--- end"
+}
 
 attempt() { # NAME SECONDS ARGUMENT...
     local name=$1 seconds=$2
@@ -17,18 +27,16 @@ attempt() { # NAME SECONDS ARGUMENT...
     echo "=== $name"
     touch "$work/started"
     xcrun simctl launch "$device" $id "$@" || failed=1
-    sleep "$seconds"
-    if xcrun simctl spawn "$device" launchctl list | grep -q "$id"; then
+    sleep 8
+    picture "$name-early"
+    sleep $((seconds - 8))
+    if xcrun simctl spawn "$device" launchctl list > "$work/running" && grep -q "$id" "$work/running"; then
         echo "$name: still running after $seconds s"
     else
         echo "$name: ENDED"
         failed=1
     fi
-    xcrun simctl io "$device" screenshot "$work/$name.png" > /dev/null 2>&1
-    sips -Z 1000 -s format jpeg -s formatOptions 60 "$work/$name.png" --out "$work/$name.jpg" > /dev/null
-    echo "--- picture $name"
-    base64 -i "$work/$name.jpg"
-    echo "--- end"
+    picture "$name"
     echo "--- odst_log.txt"
     tail -n 400 "$documents/odst_log.txt"
     echo "--- system log"

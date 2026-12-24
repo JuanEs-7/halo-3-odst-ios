@@ -26,17 +26,12 @@ static NSString *pack_path(void) { return [NSBundle.mainBundle.resourcePath stri
 
 // ---- the game ----
 
-@interface MetalView : UIView
-@end
-@implementation MetalView
-+ (Class)layerClass { return CAMetalLayer.class; }
-@end
-
 @interface GameViewController : UIViewController
 @end
 
 @implementation GameViewController {
-    MetalView *_metal;
+    // Not a view's own layer: MoltenVK sets it up from the game's threads, which UIKit forbids for those.
+    CAMetalLayer *_metal;
     ControlsView *_controls;
     BOOL _started;
 }
@@ -45,12 +40,12 @@ static NSString *pack_path(void) { return [NSBundle.mainBundle.resourcePath stri
 {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.blackColor;
-    _metal = [[MetalView alloc] initWithFrame:self.view.bounds];
+    _metal = [CAMetalLayer layer];
+    _metal.opaque = YES;
+    [self.view.layer addSublayer:_metal];
     _controls = [[ControlsView alloc] initWithFrame:self.view.bounds];
-    for (UIView *view in @[_metal, _controls]) {
-        view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        [self.view addSubview:view];
-    }
+    _controls.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:_controls];
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(pause) name:UIApplicationWillResignActiveNotification object:nil];
     [center addObserver:self selector:@selector(resume) name:UIApplicationDidBecomeActiveNotification object:nil];
@@ -59,18 +54,20 @@ static NSString *pack_path(void) { return [NSBundle.mainBundle.resourcePath stri
 - (void)viewDidLayoutSubviews
 {
     [super viewDidLayoutSubviews];
-    const CGSize points = _metal.bounds.size;
+    const CGSize points = self.view.bounds.size;
     UIScreen *screen = self.view.window.screen;
     if (!screen || points.width <= points.height) // the rotation to landscape is still under way
         return;
-    CAMetalLayer *layer = (CAMetalLayer *)_metal.layer;
-    layer.contentsScale = screen.nativeScale;
-    layer.opaque = YES;
+    [CATransaction begin];
+    CATransaction.disableActions = YES; // no animation
+    _metal.frame = self.view.bounds;
+    _metal.contentsScale = screen.nativeScale;
     const unsigned width = (unsigned)lround(points.width * screen.nativeScale);
     const unsigned height = (unsigned)lround(points.height * screen.nativeScale);
     if (!_started)
-        layer.drawableSize = CGSizeMake(width, height); // the swapchain's from then on
-    port_ios_window_set((__bridge void *)layer, width, height, (unsigned)screen.maximumFramesPerSecond);
+        _metal.drawableSize = CGSizeMake(width, height); // the swapchain's from then on
+    [CATransaction commit];
+    port_ios_window_set((__bridge void *)_metal, width, height, (unsigned)screen.maximumFramesPerSecond);
     if (_started)
         return;
     _started = YES;
