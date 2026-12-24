@@ -10,6 +10,15 @@ jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: device
+            moltenvk: ios-arm64
+          - target: simulator
+            moltenvk: ios-arm64_x86_64-simulator
+            arguments: --simulator
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,20 +42,39 @@ jobs:
           mkdir "$RUNNER_TEMP/moltenvk" && cd "$RUNNER_TEMP/moltenvk"
           gh release download --repo KhronosGroup/MoltenVK --pattern MoltenVK-ios.tar
           tar xf MoltenVK-ios.tar
-          framework=$(find "$PWD" -path '*dynamic*/ios-arm64/MoltenVK.framework' -type d | head -1)
+          framework=$(find "$PWD" -path '*dynamic*/${{ matrix.moltenvk }}/MoltenVK.framework' -type d | head -1)
           test -n "$framework"
           echo "MOLTENVK=$framework" >> "$GITHUB_ENV"
       - name: Build
         working-directory: /Volumes/odst/source
         run: |
           "$RUNNER_TEMP/python/bin/python" port/build/ios/build.py --out build-ios \
-            --llvm "$RUNNER_TEMP/llvm/bin" --moltenvk "$MOLTENVK"
+            --llvm "$RUNNER_TEMP/llvm/bin" --moltenvk "$MOLTENVK" ${{ matrix.arguments }}
       - name: ABI test
+        if: matrix.target == 'device'
         working-directory: /Volumes/odst/source
         run: |
           "$RUNNER_TEMP/python/bin/python" port/build/ios/abi-test/run.py \
             "$RUNNER_TEMP/llvm/bin" build-ios/ms-retarget build-ios/abi-test
+      - name: What is in the app
+        working-directory: /Volumes/odst/source/build-ios/Payload
+        run: |
+          find Halo3ODST.app -type f -exec ls -l {} +
+          otool -L Halo3ODST.app/Halo3ODST
+          otool -l Halo3ODST.app/Halo3ODST | grep -A5 LC_BUILD_VERSION
+          otool -l Halo3ODST.app/Frameworks/MoltenVK.framework/MoltenVK | grep -A5 LC_BUILD_VERSION
+          codesign -d --entitlements - Halo3ODST.app
+          codesign --verify --deep --strict Halo3ODST.app
+      - name: Run in the simulator
+        if: matrix.target == 'simulator'
+        working-directory: /Volumes/odst/source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo summers-aaron/halo-3-odst --pattern odst_shaders_performance.pack --dir "$RUNNER_TEMP" || true
+          bash port/build/ios/run-simulator.sh build-ios/Payload/Halo3ODST.app "$RUNNER_TEMP/odst_shaders_performance.pack"
       - uses: actions/upload-artifact@v4
+        if: matrix.target == 'device'
         with:
           name: Halo3ODST-iOS
           path: |

@@ -2,6 +2,7 @@
 """Builds the iOS app.
 
   build.py --out DIR [--llvm BIN]            everything up to DIR/Halo3ODST.ipa (macOS with Xcode)
+  build.py --out DIR --simulator             DIR/Payload/Halo3ODST.app for the simulator, on an Apple silicon Mac
   build.py --out DIR --check ZIG_LIB         compiles all but the UIKit code and links it against public Darwin stubs,
                                              on any system (ZIG_LIB: the lib folder of a Zig release)
 
@@ -26,6 +27,7 @@ REPO = os.path.dirname(PORT)
 IOS = os.path.join(PORT, 'sdk/apple/ios')
 MINIMUM = '16.0'
 TRIPLE = 'arm64-apple-ios' + MINIMUM
+SDK, PLATFORM, RUNTIME = 'iphoneos', 'ios', 'libclang_rt.ios.a'
 CPU = 'apple-a12'
 
 # Host units with an iOS version of their own, or none (Linux's window, input, dialogs, fonts and entry).
@@ -196,7 +198,7 @@ def compile_all(out, llvm, sdk, check):
 
     # The app's own Objective-C, which Xcode's compiler builds. It shares only platform_ios.h with the rest.
     if not check:
-        clang = output('xcrun', '--sdk', 'iphoneos', '--find', 'clang')
+        clang = output('xcrun', '--sdk', SDK, '--find', 'clang')
         app = [clang, '-target', TRIPLE, '-isysroot', sdk, '-fobjc-arc', '-O2', '-Wall', '-Werror=objc-method-access',
                '-Werror=implicit-function-declaration', '-c']
         for name in APP_UNITS:
@@ -214,12 +216,12 @@ def link(out, llvm, sdk, check, objects):
     program = os.path.join(out, 'Halo3ODST')
     lld = [os.path.join(llvm, 'ld64.lld'), '-arch', 'arm64', '-filelist', listing, '-o', program, '-lSystem']
     if not check:
-        version = output('xcrun', '--sdk', 'iphoneos', '--show-sdk-version')
-        runtime = output('xcrun', '--sdk', 'iphoneos', 'clang', '-target', TRIPLE, '--print-libgcc-file-name')
-        runtime = os.path.join(os.path.dirname(runtime), 'libclang_rt.ios.a')
+        version = output('xcrun', '--sdk', SDK, '--show-sdk-version')
+        runtime = output('xcrun', '--sdk', SDK, 'clang', '-target', TRIPLE, '--print-libgcc-file-name')
+        runtime = os.path.join(os.path.dirname(runtime), RUNTIME)
         for name in FRAMEWORKS:
             lld += ['-framework', name]
-        run(*lld, '-platform_version', 'ios', MINIMUM, version, '-syslibroot', sdk, '-lc++', '-lobjc', runtime,
+        run(*lld, '-platform_version', PLATFORM, MINIMUM, version, '-syslibroot', sdk, '-lc++', '-lobjc', runtime,
             '-map', os.path.join(out, 'Halo3ODST.map'))
         return program
 
@@ -236,18 +238,19 @@ def link(out, llvm, sdk, check, objects):
     return program
 
 
-def package(out, program, moltenvk):
+def package(out, program, moltenvk, simulator):
     app = os.path.join(out, 'Payload/Halo3ODST.app')
     if os.path.exists(app):
         shutil.rmtree(app)
     os.makedirs(os.path.join(app, 'Frameworks'))
     shutil.copy(program, app)
-    run('xcrun', 'strip', '-x', os.path.join(app, 'Halo3ODST'))
+    if not simulator:
+        run('xcrun', 'strip', '-x', os.path.join(app, 'Halo3ODST'))
     with open(os.path.join(HERE, 'Info.plist'), 'rb') as file:
         info = plistlib.load(file)
     version = subprocess.run(['git', '-C', REPO, 'rev-list', '--count', 'HEAD'], stdout=subprocess.PIPE, text=True).stdout
     info['CFBundleVersion'] = version.strip() or '1'
-    info['DTPlatformName'] = 'iphoneos'
+    info['DTPlatformName'] = SDK
     with open(os.path.join(app, 'Info.plist'), 'wb') as file:
         plistlib.dump(info, file, fmt=plistlib.FMT_BINARY)
     seeds = os.path.join(PORT, 'packaging/android/assets')
@@ -260,6 +263,10 @@ def package(out, program, moltenvk):
             os.path.join(app, 'Icon60@%dx.png' % scale), os.path.join(PORT, 'packaging/halo3-odst.svg'))
     framework = os.path.join(app, 'Frameworks/MoltenVK.framework')
     shutil.copytree(moltenvk, framework)
+    if simulator:
+        run('codesign', '-f', '-s', '-', framework)
+        run('codesign', '-f', '-s', '-', app)
+        return
     # Whoever installs the app signs it again as themselves. An ad-hoc signature carries the entitlements until then.
     run('codesign', '-f', '-s', '-', framework)
     run('codesign', '-f', '-s', '-', '--entitlements', os.path.join(HERE, 'entitlements.plist'), app)
@@ -276,21 +283,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', required=True)
     parser.add_argument('--llvm', default=os.path.dirname(shutil.which('ld64.lld') or ''))
-    parser.add_argument('--moltenvk', help='MoltenVK.framework for ios-arm64')
+    parser.add_argument('--moltenvk', help='MoltenVK.framework for ios-arm64, or for the simulator')
+    parser.add_argument('--simulator', action='store_true')
     parser.add_argument('--check', metavar='ZIG_LIB')
     options = parser.parse_args()
     if not options.check and not options.moltenvk:
         parser.error('--moltenvk is needed to package the app')
+    if options.simulator:
+        global TRIPLE, SDK, PLATFORM, RUNTIME
+        TRIPLE += '-simulator'
+        SDK, PLATFORM, RUNTIME = 'iphonesimulator', 'ios-simulator', 'libclang_rt.iossim.a'
     out = os.path.abspath(options.out)
     os.makedirs(out, exist_ok=True)
-    sdk = None if options.check else output('xcrun', '--sdk', 'iphoneos', '--show-sdk-path')
+    sdk = None if options.check else output('xcrun', '--sdk', SDK, '--show-sdk-path')
     check_disk()
     objects = compile_all(out, options.llvm, sdk, options.check)
     program = link(out, options.llvm, sdk, options.check, objects)
     if options.check:
         print('linked %d objects: every symbol but the UIKit side\'s is there' % len(objects))
     else:
-        package(out, program, os.path.abspath(options.moltenvk))
+        package(out, program, os.path.abspath(options.moltenvk), options.simulator)
 
 
 if __name__ == '__main__':

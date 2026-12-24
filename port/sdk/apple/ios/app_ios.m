@@ -360,6 +360,10 @@ static BOOL succeeded(NSURLResponse *response)
     port_ios_open_log();
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.rootViewController = [SetupController new];
+#if TARGET_OS_SIMULATOR
+    if ([NSProcessInfo.processInfo.arguments containsObject:@"--play"]) // run-simulator.sh
+        self.window.rootViewController = [GameViewController new];
+#endif
     [self.window makeKeyAndVisible];
     return YES;
 }
