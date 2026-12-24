@@ -24,9 +24,6 @@ the game asks for its data (`run-simulator.sh`). It has not run on a device or w
 The `.ipa` is not signed. AltStore, SideStore or Sideloadly install it with a free Apple ID (it then has to be renewed
 every seven days). The entitlements ask for a higher memory limit; a signing service may drop them.
 
-With the secrets `SIDEFEED_URL` and `SIDEFEED_UPLOAD_KEY`, the workflow also publishes the app to a SideFeed server, which
-SideStore installs and updates it from.
-
 The app holds the Performance shaders, which `build.py` takes out of the project's Android release. At first start it asks
 for the game: an ISO, or the folder an Xbox 360 makes when it installs the disc to a USB drive
 (Game Details, Install): a file named with letters and digits, beside a folder of the same name ending in `.data`. Settings are in `halo3_odst.ini` and the log in `odst_log.txt`, both in the app's folder in Files.
