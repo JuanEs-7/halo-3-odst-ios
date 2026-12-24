@@ -32,6 +32,8 @@ attempt() { # NAME SECONDS ARGUMENT...
     sleep $((seconds - 8))
     if xcrun simctl spawn "$device" launchctl list > "$work/running" && grep -q "$id" "$work/running"; then
         echo "$name: still running after $seconds s"
+    elif grep -q "the game data could not be read" "$documents/odst_log.txt"; then
+        echo "$name: got as far as it can without the game's data"
     else
         echo "$name: ENDED"
         failed=1

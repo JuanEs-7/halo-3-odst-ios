@@ -1,8 +1,7 @@
 # iOS port (experimental)
 
-**State:** all of the game, its runtime and the Vulkan renderer compile and link for `arm64-apple-ios16.0`, and calls
-between game and host code pass `abi-test`. The app has not yet been built with Xcode's SDK, and nothing has run on a
-device. No game data is included: the app imports the player's own Campaign Disc 1.
+**State:** the app builds with Xcode's SDK. In the simulator it starts, brings up the renderer and sound, and stops where
+the game asks for its data (`run-simulator.sh`). It has not run on a device or with the game's data. No game data is included: the app imports the player's own Campaign Disc 1.
 
 ## How it is built
 
