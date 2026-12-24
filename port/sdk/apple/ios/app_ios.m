@@ -1,9 +1,8 @@
-// port/sdk/apple/ios: the app. A setup screen gathers what the player must supply (their own disc, the shader pack), then
+// port/sdk/apple/ios: the app. A setup screen gathers what the player must supply (their own disc), then
 // the game runs on a thread of its own behind the CAMetalLayer view until the app is closed.
 #import <QuartzCore/CAMetalLayer.h>
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
-#import <CommonCrypto/CommonDigest.h>
 
 #import "controls_ios.h"
 #include "platform_ios.h"
@@ -11,7 +10,6 @@
 #include <unistd.h>
 
 static NSString *const k_pack = @"odst_shaders_performance.pack"; // DiscImport.java's name for it
-static NSString *const k_sums = @"SHA256SUMS.txt";
 
 static NSString *say(NSString *english, NSString *spanish)
 {
@@ -23,7 +21,8 @@ static NSString *documents(void)
     return NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
 }
 
-static NSString *pack_path(void) { return [documents() stringByAppendingPathComponent:k_pack]; }
+// build.py puts it in the app.
+static NSString *pack_path(void) { return [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:k_pack]; }
 
 // ---- the game ----
 
@@ -104,8 +103,8 @@ static NSString *pack_path(void) { return [documents() stringByAppendingPathComp
 @implementation SetupController {
     UILabel *_status;
     UIProgressView *_progress;
-    UIButton *_disc, *_copy, *_download, *_file, *_play;
-    BOOL _busy, _picking_pack;
+    UIButton *_disc, *_copy, *_play;
+    BOOL _busy;
 }
 
 - (UIButton *)button:(NSString *)title action:(SEL)action
@@ -129,10 +128,8 @@ static NSString *pack_path(void) { return [documents() stringByAppendingPathComp
     _progress = [UIProgressView new];
     _disc = [self button:say(@"Import Campaign Disc 1 (ISO)", @"Importar el Disco 1 de campaña (ISO)") action:@selector(chooseDisc)];
     _copy = [self button:say(@"Import Xbox 360 copy (folder)", @"Importar copia de Xbox 360 (carpeta)") action:@selector(chooseCopy)];
-    _download = [self button:say(@"Download shader pack", @"Descargar los shaders") action:@selector(downloadPack)];
-    _file = [self button:say(@"Shader pack from Files", @"Shaders desde Archivos") action:@selector(choosePack)];
     _play = [self button:say(@"Play", @"Jugar") action:@selector(play)];
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_status, _progress, _disc, _copy, _download, _file, _play]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_status, _progress, _disc, _copy, _play]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 12;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -151,19 +148,16 @@ static NSString *pack_path(void) { return [documents() stringByAppendingPathComp
 - (void)refresh:(NSString *)message
 {
     const BOOL game = port_ios_import_complete(documents().fileSystemRepresentation);
-    const BOOL pack = port_ios_shader_pack_valid(pack_path().fileSystemRepresentation);
     _disc.hidden = _copy.hidden = game;
-    _download.hidden = _file.hidden = pack;
     _progress.hidden = !_busy;
-    _play.enabled = game && pack && !_busy;
-    _disc.enabled = _copy.enabled = _download.enabled = _file.enabled = !_busy;
+    _play.enabled = game && !_busy;
+    _disc.enabled = _copy.enabled = !_busy;
     if (!message)
         message = !game ? say(@"Choose your own copy of Halo 3: ODST (Campaign Disc 1): an ISO, or the folder with the disc as an "
                               @"Xbox 360 installed it to a USB drive. About 7 GB will be copied.",
                               @"Elige tu propia copia de Halo 3: ODST (Disco 1, campaña): una ISO, o la carpeta con el disco "
                               @"instalado por una Xbox 360 en un USB. Se copiarán unos 7 GB.")
-                : !pack ? say(@"The Performance shader pack is missing.", @"Falta el paquete de shaders Performance.")
-                        : say(@"Ready.", @"Todo listo.");
+                : say(@"Ready.", @"Todo listo.");
     _status.text = message;
 }
 
@@ -184,13 +178,11 @@ static NSString *pack_path(void) { return [documents() stringByAppendingPathComp
     });
 }
 
-- (void)chooseDisc { [self pick:UTTypeItem pack:NO]; }
-- (void)chooseCopy { [self pick:UTTypeFolder pack:NO]; }
-- (void)choosePack { [self pick:UTTypeItem pack:YES]; }
+- (void)chooseDisc { [self pick:UTTypeItem]; }
+- (void)chooseCopy { [self pick:UTTypeFolder]; }
 
-- (void)pick:(UTType *)type pack:(BOOL)pack
+- (void)pick:(UTType *)type
 {
-    _picking_pack = pack;
     UIDocumentPickerViewController *picker =
         [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[type] asCopy:NO];
     picker.delegate = self;
@@ -219,11 +211,10 @@ static int import_progress(void *context, const char *file, unsigned long long d
     NSURL *url = urls.firstObject;
     if (!url || _busy)
         return;
-    const BOOL pack = _picking_pack;
     [self begin:say(@"Reading the file…", @"Leyendo el archivo…")];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         const BOOL scoped = [url startAccessingSecurityScopedResource];
-        NSString *problem = pack ? [self installPack:url] : [self installDisc:url];
+        NSString *problem = [self installDisc:url];
         if (scoped)
             [url stopAccessingSecurityScopedResource];
         [self finish:problem];
@@ -242,99 +233,6 @@ static int import_progress(void *context, const char *file, unsigned long long d
             problem = @(text);
     }];
     return problem ?: error.localizedDescription;
-}
-
-// Puts a checked pack in place. from is left where it is.
-- (NSString *)installPack:(NSURL *)from
-{
-    NSFileManager *files = NSFileManager.defaultManager;
-    if (!port_ios_shader_pack_valid(from.fileSystemRepresentation))
-        return say(@"That is not a Performance shader pack (odst_shaders_performance.pack).",
-                   @"Ese archivo no es un paquete de shaders Performance (odst_shaders_performance.pack).");
-    NSURL *to = [NSURL fileURLWithPath:pack_path()];
-    NSURL *partial = [NSURL fileURLWithPath:[pack_path() stringByAppendingString:@".tmp"]];
-    NSError *error = nil;
-    [files removeItemAtURL:partial error:nil];
-    if (![files copyItemAtURL:from toURL:partial error:&error] ||
-        rename(partial.fileSystemRepresentation, to.fileSystemRepresentation) != 0)
-        return error.localizedDescription ?: say(@"Cannot save the shader pack.", @"No se puede guardar el paquete de shaders.");
-    return nil;
-}
-
-// ---- the shader pack's download: the project's release, checked against its SHA-256 list ----
-
-static NSURL *release_file(NSString *name)
-{
-    NSString *base = [NSBundle.mainBundle objectForInfoDictionaryKey:@"ODSTReleaseURL"];
-    return [[NSURL URLWithString:base] URLByAppendingPathComponent:name];
-}
-
-static NSString *sha256(NSURL *url)
-{
-    NSInputStream *stream = [NSInputStream inputStreamWithURL:url];
-    [stream open];
-    CC_SHA256_CTX hash;
-    CC_SHA256_Init(&hash);
-    static uint8_t buffer[1 << 18]; // one download at a time
-    NSInteger n;
-    while ((n = [stream read:buffer maxLength:sizeof(buffer)]) > 0)
-        CC_SHA256_Update(&hash, buffer, (CC_LONG)n);
-    [stream close];
-    if (n < 0)
-        return nil;
-    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256_Final(digest, &hash);
-    NSMutableString *text = [NSMutableString string];
-    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++)
-        [text appendFormat:@"%02x", digest[i]];
-    return text;
-}
-
-// "<sha-256>  <name>" lines, as sha256sum writes them.
-static NSString *listed_sum(NSString *list, NSString *name)
-{
-    for (NSString *line in [list componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
-        if (line.length < 67)
-            continue;
-        NSString *file = [[line substringFromIndex:64] stringByTrimmingCharactersInSet:
-                          [NSCharacterSet characterSetWithCharactersInString:@" *"]];
-        if ([file isEqualToString:name] || [file isEqualToString:[@"./" stringByAppendingString:name]])
-            return [line substringToIndex:64].lowercaseString;
-    }
-    return nil;
-}
-
-static BOOL succeeded(NSURLResponse *response)
-{
-    return [response isKindOfClass:NSHTTPURLResponse.class] && ((NSHTTPURLResponse *)response).statusCode == 200;
-}
-
-- (void)downloadPack
-{
-    [self begin:say(@"Downloading the shader pack…", @"Descargando los shaders…")];
-    NSString *failed = say(@"The download failed. Check the connection, or choose the file by hand.",
-                           @"La descarga ha fallado. Revisa la conexión o elige el archivo a mano.");
-    NSURLSession *session = NSURLSession.sharedSession;
-    [[session dataTaskWithURL:release_file(k_sums) completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        NSString *list = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
-        NSString *expected = succeeded(response) ? listed_sum(list, k_pack) : nil;
-        if (!expected) {
-            [self finish:error.localizedDescription ?: failed];
-            return;
-        }
-        NSURLSessionDownloadTask *task = [session downloadTaskWithURL:release_file(k_pack)
-                                                    completionHandler:^(NSURL *file, NSURLResponse *reply, NSError *problem) {
-            if (!file || !succeeded(reply))
-                [self finish:problem.localizedDescription ?: failed];
-            else if (![sha256(file) isEqualToString:expected])
-                [self finish:say(@"The downloaded shader pack is damaged. Try again.",
-                                 @"El paquete de shaders descargado está dañado. Inténtalo de nuevo.")];
-            else
-                [self finish:[self installPack:file]];
-        }];
-        dispatch_async(dispatch_get_main_queue(), ^{ self->_progress.observedProgress = task.progress; });
-        [task resume];
-    }] resume];
 }
 
 - (void)play

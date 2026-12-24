@@ -11,6 +11,8 @@ aarch64-pc-windows-msvc-elf, as for Android, then ms-retarget and llc for arm64-
 LLVM headers and libraries of one release (verified with 22.1), CMake, Ninja, and Python with Pillow.
 """
 import argparse
+import hashlib
+import io
 import json
 import os
 import plistlib
@@ -19,6 +21,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import urllib.request
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,6 +47,10 @@ TITLE_UNITS = ['probe/extra/%s.cpp' % name for name in '''achievements_exit_flus
 # Mach-O orders initializers by their objects, not by priority: the image's address map and the stack cookie come before
 # any of the game's constructors.
 FIRST = ['tag_address.c', 'crt_linux.c']
+# The Performance shaders are not in the repository, but the release this source is of has them in its Android app.
+SHADERS_IN = 'https://github.com/summers-aaron/halo-3-odst/releases/download/v0.3.1/Halo3ODST-Android-arm64.apk'
+SHADERS = 'odst_shaders_performance.pack'
+SHADERS_SHA256 = '630d49e999a0f31f0f39001dfef3d4722c3caee1743c909a9b5b4d68ab8f1f32'
 FRAMEWORKS = '''AVFoundation AudioToolbox CoreFoundation Foundation GameController Metal QuartzCore Security UIKit
                 UniformTypeIdentifiers'''.split()
 
@@ -238,6 +245,18 @@ def link(out, llvm, sdk, check, objects):
     return program
 
 
+def shaders(out):
+    path = os.path.join(out, SHADERS)
+    if not os.path.exists(path):
+        with urllib.request.urlopen(SHADERS_IN) as response:
+            pack = zipfile.ZipFile(io.BytesIO(response.read())).read('assets/' + SHADERS)
+        if hashlib.sha256(pack).hexdigest() != SHADERS_SHA256:
+            sys.exit('Unexpected shader pack in ' + SHADERS_IN)
+        with open(path, 'wb') as file:
+            file.write(pack)
+    return path
+
+
 def package(out, program, moltenvk, simulator):
     app = os.path.join(out, 'Payload/Halo3ODST.app')
     if os.path.exists(app):
@@ -257,6 +276,7 @@ def package(out, program, moltenvk, simulator):
     for name in os.listdir(seeds):
         if name.endswith('.bin'):
             shutil.copy(os.path.join(seeds, name), app)
+    shutil.copy(shaders(out), app)
     for scale in (2, 3):
         size = str(60 * scale)
         run('rsvg-convert', '-w', size, '-h', size, '--background-color', '#0a0f1c', '-o',

@@ -31,6 +31,5 @@
 	<key>GCSupportsControllerUserInteraction</key><true/>
 	<key>GCSupportedGameControllers</key><array><dict><key>ProfileName</key><string>ExtendedGamepad</string></dict></array>
 	<key>NSLocalNetworkUsageDescription</key><string>System Link games with other players on this network.</string>
-	<key>ODSTReleaseURL</key><string>https://github.com/summers-aaron/halo-3-odst/releases/latest/download</string>
 </dict>
 </plist>

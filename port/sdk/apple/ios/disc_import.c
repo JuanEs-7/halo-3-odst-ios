@@ -513,17 +513,3 @@ int port_ios_import_complete(const char *root)
     }
     return 1;
 }
-
-// "H3SP", version 2, header size, whole file size: all little-endian.
-int port_ios_shader_pack_valid(const char *path)
-{
-    unsigned char header[16];
-    struct stat info;
-    const int file = open(path, O_RDONLY);
-    if (file < 0)
-        return 0;
-    const int ok = fstat(file, &info) == 0 && read_at(file, header, sizeof(header), 0);
-    close(file);
-    return ok && be32(header) == 0x48335350 && le32(header + 4) == 2 && le32(header + 8) >= 16 &&
-           le32(header + 12) == (unsigned long long)info.st_size;
-}

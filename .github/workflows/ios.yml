@@ -72,11 +72,7 @@ jobs:
       - name: Run in the simulator
         if: matrix.target == 'simulator'
         working-directory: /Volumes/odst/source
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download --repo summers-aaron/halo-3-odst --pattern odst_shaders_performance.pack --dir "$RUNNER_TEMP" || true
-          bash port/build/ios/run-simulator.sh build-ios/Payload/Halo3ODST.app "$RUNNER_TEMP/odst_shaders_performance.pack"
+        run: bash port/build/ios/run-simulator.sh build-ios/Payload/Halo3ODST.app
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'device'
         with:

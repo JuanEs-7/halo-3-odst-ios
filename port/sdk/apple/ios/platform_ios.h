@@ -68,8 +68,6 @@ int port_ios_import_disc(const char *path, const char *root, port_ios_progress p
 void port_ios_import_recover(const char *root);
 // Whether root holds the files the game cannot start without.
 int port_ios_import_complete(const char *root);
-// Whether path is a whole Performance shader pack.
-int port_ios_shader_pack_valid(const char *path);
 
 #ifdef __cplusplus
 }
