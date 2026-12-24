@@ -19,6 +19,9 @@
 #include <ucontext.h>
 #include <unistd.h>
 #include <dlfcn.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#endif
 
 static void port_write_hex(unsigned long value)
 {
@@ -31,10 +34,17 @@ static void port_write_hex(unsigned long value)
 // A frame is followed only while its two words are mapped: mincore fails with ENOMEM on an unmapped page.
 static int port_readable(const void *address)
 {
+#ifdef __APPLE__
+    // Darwin's mincore succeeds there. The kernel's copy fails without a fault.
+    unsigned long word;
+    vm_size_t size = sizeof(word);
+    return vm_read_overwrite(mach_task_self(), (vm_address_t)address, sizeof(word), (vm_address_t)&word, &size) == KERN_SUCCESS;
+#else
     unsigned char resident;
     unsigned long page_size = (unsigned long)getpagesize();
     void *page = (void *)((unsigned long)address & ~(page_size - 1));
     return mincore(page, page_size, &resident) == 0;
+#endif
 }
 
 static unsigned long port_image_base;
@@ -68,6 +78,53 @@ static void port_write_arm64_registers(const ucontext_t *uc)
     port_write_hex(port_image_base);
     port_write_error("\n");
 }
+
+#ifdef __APPLE__
+// An address as image+offset (Halo3ODST.map resolves the app's), with the nearest name dyld knows. System frames sign
+// their return addresses; "hint #7" is xpaclri, which strips the signature.
+static void port_write_location(unsigned long address)
+{
+    register unsigned long link __asm__("x30") = address;
+    __asm__("hint #7" : "+r"(link));
+    address = link;
+    port_write_error("port:   ");
+    Dl_info info;
+    if (!dladdr((const void *)address, &info) || !info.dli_fname) {
+        port_write_hex(address);
+    } else {
+        const char *name = strrchr(info.dli_fname, '/');
+        port_write_error(name ? name + 1 : info.dli_fname);
+        port_write_error("+");
+        port_write_hex(address - (unsigned long)info.dli_fbase);
+        if (info.dli_sname) {
+            port_write_error(" ");
+            port_write_error(info.dli_sname);
+        }
+    }
+    port_write_error("\n");
+}
+
+// Darwin's ABI keeps the frame-pointer chain everywhere.
+static void port_write_arm64_frames(const ucontext_t *uc)
+{
+    char thread[64] = "";
+    pthread_getname_np(pthread_self(), thread, sizeof(thread));
+    port_write_error("port: thread \"");
+    port_write_error(thread);
+    port_write_error("\", frames:\n");
+    port_write_location(PORT_ARM64_PC(uc));
+    port_write_location(PORT_ARM64_LR(uc));
+    const unsigned long *frame = (const unsigned long *)PORT_ARM64_FP(uc);
+    for (int depth = 0; depth < 48 && frame && ((unsigned long)frame & 7) == 0 && port_readable(frame) &&
+                        port_readable(frame + 1); depth++) {
+        port_write_location(frame[1]);
+        const unsigned long *next = (const unsigned long *)frame[0];
+        if (next <= frame)
+            break;
+        frame = next;
+    }
+}
+#endif
 #else
 static void port_write_frames(unsigned long eip, unsigned long ebp)
 {
@@ -118,6 +175,9 @@ static void port_crash_handler(int signal_number, siginfo_t *info, void *context
     port_write_error("\n");
 #if defined(__aarch64__)
     port_write_arm64_registers(uc);
+#ifdef __APPLE__
+    port_write_arm64_frames(uc);
+#endif
 #else
     port_write_frames((unsigned long)PORT_CONTEXT_IP(uc), (unsigned long)PORT_CONTEXT_BP(uc));
 #endif

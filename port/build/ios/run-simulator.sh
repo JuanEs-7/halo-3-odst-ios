@@ -31,6 +31,9 @@ attempt() { # NAME SECONDS ARGUMENT...
     echo "--- end"
     echo "--- odst_log.txt"
     tail -n 400 "$documents/odst_log.txt"
+    echo "--- system log"
+    xcrun simctl spawn "$device" log show --last 1m --style compact --predicate \
+        'process == "Halo3ODST" AND (messageType == error OR messageType == fault OR category CONTAINS[c] "assert")' | tail -n 60 | cut -c1-600
     sleep 5
     find ~/Library/Logs/DiagnosticReports -name 'Halo3ODST*' -newer "$work/started" -exec echo "--- crash {}" \; -exec cat {} \;
     xcrun simctl terminate "$device" $id 2> /dev/null
