@@ -15,7 +15,9 @@ device. No game data is included: the app imports the player's own Campaign Disc
 `ms-retarget.cpp` and `platform_ios.h` say why. Vulkan runs on Metal through MoltenVK, bundled as a framework.
 
 - **Without a Mac:** run the *iOS* workflow on GitHub and download `Halo3ODST-iOS`.
-- **On a Mac:** `python3 port/build/ios/build.py --out build-ios --llvm <LLVM 22>/bin --moltenvk <…>/ios-arm64/MoltenVK.framework`
+- **On a Mac:** the sources must be on a case-sensitive volume (Disk Utility: APFS, case-sensitive), as some headers'
+  names differ only in case. Then
+  `python3 port/build/ios/build.py --out build-ios --llvm <LLVM 22>/bin --moltenvk <…>/ios-arm64/MoltenVK.framework`
 - **On any system,** all but the UIKit side: `python3 port/build/ios/build.py --out build-ios --check <zig>/lib`
 
 ## Installing

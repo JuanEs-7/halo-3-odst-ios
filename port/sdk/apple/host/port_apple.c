@@ -11,7 +11,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
-#include <sys/random.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 
@@ -41,8 +40,8 @@ int port_apple_gettid(void) { return (int)pthread_mach_thread_np(pthread_self())
 
 long port_apple_getrandom(void *buffer, unsigned long size)
 {
-    const unsigned long part = size > 256 ? 256 : size; // getentropy's limit
-    return getentropy(buffer, part) == 0 ? (long)part : -1;
+    arc4random_buf(buffer, size); // iOS has no sys/random.h, and this never fails
+    return (long)size;
 }
 
 int port_apple_rename_exclusive(const char *from, const char *to) { return renamex_np(from, to, RENAME_EXCL); }

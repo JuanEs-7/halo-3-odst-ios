@@ -54,6 +54,12 @@ def output(*command):
     return run(*command, stdout=subprocess.PIPE, text=True).stdout.strip()
 
 
+def check_disk():
+    """The game's headers include others that differ only in case (PPCIntrinsics.h, ppcintrinsics.h)."""
+    if os.path.exists(os.path.join(PORT, 'SDK/INCLUDE/PPCINTRINSICS.H')):
+        sys.exit("The sources must be on a case-sensitive volume: see 'On a Mac' in port/build/ios/README.md.")
+
+
 def units(out, llvm):
     """The game, SDK and host units with their flags, from CMakeLists.txt."""
     config = os.path.join(out, 'config')
@@ -278,6 +284,7 @@ def main():
     out = os.path.abspath(options.out)
     os.makedirs(out, exist_ok=True)
     sdk = None if options.check else output('xcrun', '--sdk', 'iphoneos', '--show-sdk-path')
+    check_disk()
     objects = compile_all(out, options.llvm, sdk, options.check)
     program = link(out, options.llvm, sdk, options.check, objects)
     if options.check:

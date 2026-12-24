@@ -14,6 +14,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Case-sensitive copy of the sources
+        run: |
+          hdiutil create -size 20g -type SPARSE -fs "Case-sensitive APFS" -volname odst "$RUNNER_TEMP/odst"
+          hdiutil attach "$RUNNER_TEMP/odst.sparseimage"
+          git clone --quiet . /Volumes/odst/source
       - name: Tools
         run: |
           brew install micromamba librsvg ninja cmake
@@ -32,10 +37,12 @@ jobs:
           test -n "$framework"
           echo "MOLTENVK=$framework" >> "$GITHUB_ENV"
       - name: Build
+        working-directory: /Volumes/odst/source
         run: |
           "$RUNNER_TEMP/python/bin/python" port/build/ios/build.py --out build-ios \
             --llvm "$RUNNER_TEMP/llvm/bin" --moltenvk "$MOLTENVK"
       - name: ABI test
+        working-directory: /Volumes/odst/source
         run: |
           "$RUNNER_TEMP/python/bin/python" port/build/ios/abi-test/run.py \
             "$RUNNER_TEMP/llvm/bin" build-ios/ms-retarget build-ios/abi-test
@@ -43,5 +50,5 @@ jobs:
         with:
           name: Halo3ODST-iOS
           path: |
-            build-ios/Halo3ODST.ipa
-            build-ios/Halo3ODST.map
+            /Volumes/odst/source/build-ios/Halo3ODST.ipa
+            /Volumes/odst/source/build-ios/Halo3ODST.map
