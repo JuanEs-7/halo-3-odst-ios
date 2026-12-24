@@ -6,6 +6,9 @@
 //   watchdog  PORT_WATCHDOG=SECONDS: after that long, samples the main thread five times, 200 ms apart, then exits
 //             with 8.
 #define _GNU_SOURCE
+#ifdef __APPLE__
+#define _XOPEN_SOURCE 700 // ucontext.h
+#endif
 #include "port_runtime.h"
 
 #include <pthread.h>
@@ -37,19 +40,30 @@ static int port_readable(const void *address)
 static unsigned long port_image_base;
 
 #if defined(__aarch64__)
+#ifdef __APPLE__
+#define PORT_ARM64_PC(uc) __darwin_arm_thread_state64_get_pc((uc)->uc_mcontext->__ss)
+#define PORT_ARM64_SP(uc) __darwin_arm_thread_state64_get_sp((uc)->uc_mcontext->__ss)
+#define PORT_ARM64_FP(uc) __darwin_arm_thread_state64_get_fp((uc)->uc_mcontext->__ss)
+#define PORT_ARM64_LR(uc) __darwin_arm_thread_state64_get_lr((uc)->uc_mcontext->__ss)
+#else
+#define PORT_ARM64_PC(uc) ((uc)->uc_mcontext.pc)
+#define PORT_ARM64_SP(uc) ((uc)->uc_mcontext.sp)
+#define PORT_ARM64_FP(uc) ((uc)->uc_mcontext.regs[29])
+#define PORT_ARM64_LR(uc) ((uc)->uc_mcontext.regs[30])
+#endif
 
 static void port_write_arm64_registers(const ucontext_t *uc)
 {
     // The game and NDK compilers lay out their saved frame registers
     // differently. Use the signal context for a reliable initial report.
     port_write_error("port: PC ");
-    port_write_hex(uc->uc_mcontext.pc);
+    port_write_hex(PORT_ARM64_PC(uc));
     port_write_error(", SP ");
-    port_write_hex(uc->uc_mcontext.sp);
+    port_write_hex(PORT_ARM64_SP(uc));
     port_write_error(", X29 ");
-    port_write_hex(uc->uc_mcontext.regs[29]);
+    port_write_hex(PORT_ARM64_FP(uc));
     port_write_error(", LR ");
-    port_write_hex(uc->uc_mcontext.regs[30]);
+    port_write_hex(PORT_ARM64_LR(uc));
     port_write_error(", image base ");
     port_write_hex(port_image_base);
     port_write_error("\n");
@@ -74,7 +88,7 @@ static void port_write_frames(unsigned long eip, unsigned long ebp)
 #endif
 
 #if defined(__aarch64__)
-#define PORT_CONTEXT_SP(uc) ((uc)->uc_mcontext.sp)
+#define PORT_CONTEXT_SP(uc) PORT_ARM64_SP(uc)
 #else
 #if defined(__x86_64__)
 #define PORT_REG_IP REG_RIP

@@ -58,7 +58,7 @@ PORT_MS_ABI int keyboard_ui_host_scripted_text(char *utf8, unsigned int capacity
     return 1;
 }
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) || defined(PORT_IOS)
 int port_clipboard_host_set(const char *text) { (void)text; return 0; }
 int port_clipboard_host_get(char *text, unsigned long capacity) { (void)text; (void)capacity; return 0; }
 

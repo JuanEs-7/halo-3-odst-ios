@@ -86,7 +86,11 @@ int live_host_tcp_open(int nonblocking, live_host_socket *sock_out)
     if (!g_lh.resolved && live_host_startup() != 0)
         return LIVE_HOST_FAILED;
     int flags = SOCK_STREAM | SOCK_CLOEXEC | (nonblocking ? SOCK_NONBLOCK : 0);
+#ifdef __APPLE__
+    int s = PORT_SOCKET(g_lh.socket, AF_INET, flags, IPPROTO_TCP);
+#else
     int s = g_lh.socket(AF_INET, flags, IPPROTO_TCP);
+#endif
     if (s < 0)
         return LIVE_HOST_FAILED;
     int on = 1;

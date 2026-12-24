@@ -70,6 +70,7 @@ enum e_vulkan_window_system {
     k_vulkan_window_system_headless = 4, /* VK_EXT_headless_surface: a swapchain with no window (testing) */
     k_vulkan_window_system_wayland = 5,  /* VK_KHR_wayland_surface */
     k_vulkan_window_system_android = 6,  /* VK_KHR_android_surface */
+    k_vulkan_window_system_metal = 7,    /* VK_EXT_metal_surface (MoltenVK) */
 };
 
 struct s_vulkan_backend_create_info {
@@ -775,6 +776,7 @@ VkResult vulkan_surface_create_xlib(s_vulkan_backend *backend, void *display, un
 VkResult vulkan_surface_create_xcb(s_vulkan_backend *backend, void *connection, uint32_t window);
 VkResult vulkan_surface_create_wayland(s_vulkan_backend *backend, void *display, void *surface);
 VkResult vulkan_surface_create_android(s_vulkan_backend *backend, void *window);
+VkResult vulkan_surface_create_metal(s_vulkan_backend *backend, void *layer);
 VkResult vulkan_surface_create_headless(s_vulkan_backend *backend);
 void vulkan_surface_destroy(s_vulkan_backend *backend);
 /* Creates (or re-creates, after VK_ERROR_OUT_OF_DATE_KHR) the swapchain; width and height are used when the surface

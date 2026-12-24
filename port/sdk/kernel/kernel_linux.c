@@ -563,6 +563,15 @@ void *PORT_MS_ABI XPhysicalAlloc(port_size size, port_size address, port_size al
     if (address != ~(port_size)0 && (port_dword)address != ~0u) {
         void *where = (void *)(PORT_XBOX_PHYSICAL_WINDOW + (port_dword)address);
         void *readonly_where = (void *)(PORT_XBOX_CACHED_READONLY_WINDOW + (port_dword)address);
+#ifdef __APPLE__
+        void *memory = MAP_FAILED, *readonly = MAP_FAILED;
+        if (!port_apple_map_mirrored(size, PORT_TAG_PAGE_SIZE, &memory, &readonly) ||
+            !port_guest_map(memory, size, (unsigned int)(port_size)where, PORT_TAG_PAGE_SIZE) ||
+            !port_guest_map(readonly, size, (unsigned int)(port_size)readonly_where, PORT_TAG_PAGE_SIZE)) {
+            port_write_error("port: cannot map Xbox physical memory at its window addresses\n");
+            port_exit(7);
+        }
+#else
 #ifdef __ANDROID__
         int pages = ASharedMemory_create("xbox physical memory", size);
         if (pages < 0) {
@@ -590,6 +599,7 @@ void *PORT_MS_ABI XPhysicalAlloc(port_size size, port_size address, port_size al
             port_write_error("port: cannot map Xbox physical memory at its window addresses\n");
             port_exit(7);
         }
+#endif
         port_physical_record(memory, size, readonly);
         port_physical_allocated(memory, size, protect);
         return memory;
@@ -1327,7 +1337,11 @@ void *PORT_MS_ABI CreateThread(void *security, port_size stack_size, port_dword 
 // ResumeThread brings the count back to 0; SuspendThread returns once the thread is parked, as Win32's returns with
 // the thread stopped. Like Win32's, it stops the thread whatever it holds (a lock the suspender then takes waits
 // for the resume): the game suspends its sound worker threads only around minidumps and system pauses.
+#ifdef __APPLE__
+#define PORT_SIGNAL_SUSPEND SIGUSR2
+#else
 #define PORT_SIGNAL_SUSPEND (SIGRTMIN + 2)
+#endif
 
 static void port_futex_wait(volatile int *word, int value)
 {
@@ -1342,7 +1356,7 @@ static void port_futex_wake(volatile int *word)
 static void port_suspend_handler(int signal_number, siginfo_t *info, void *context)
 {
     (void)signal_number; (void)context;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
     (void)info;
     port_object *thread = port_current_thread;
     if (!thread)
@@ -1395,7 +1409,7 @@ port_dword PORT_MS_ABI SuspendThread(void *handle)
     // Signalled under the lock: a thread that has not exited by now cannot exit before the signal is queued
     // (exiting takes the lock), so its pthread_t is still valid.
     const int entries = __atomic_load_n(&thread->parked, __ATOMIC_ACQUIRE);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
     int failed = pthread_kill(thread->thread, PORT_SIGNAL_SUSPEND);
 #else
     union sigval value;

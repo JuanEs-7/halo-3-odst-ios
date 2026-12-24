@@ -17,6 +17,29 @@ __attribute__((constructor(100))) static void register_game_image(void)
     if (!port_tag_map(__ehdr_start, (__UINTPTR_TYPE__)_end - (__UINTPTR_TYPE__)__ehdr_start))
         __builtin_trap();
 }
+#elif defined(__APPLE__)
+// The Mach-O image: from its header to the end of the last segment before __LINKEDIT, which holds no program data.
+#include <mach-o/ldsyms.h>
+#include <mach-o/loader.h>
+__attribute__((constructor(100))) static void register_game_image(void)
+{
+    const unsigned char *image = (const unsigned char *)&_mh_execute_header;
+    const struct load_command *command = (const struct load_command *)(image + sizeof(struct mach_header_64));
+    __UINTPTR_TYPE__ text = 0, end = 0;
+    for (unsigned int i = 0; i < _mh_execute_header.ncmds; i++) {
+        if (command->cmd == LC_SEGMENT_64) {
+            const struct segment_command_64 *segment = (const struct segment_command_64 *)command;
+            // __PAGEZERO, __TEXT, __DATA..., __LINKEDIT
+            if (segment->segname[2] == 'T')
+                text = segment->vmaddr;
+            if (segment->segname[2] != 'P' && segment->segname[2] != 'L' && segment->vmaddr + segment->vmsize > end)
+                end = segment->vmaddr + segment->vmsize;
+        }
+        command = (const struct load_command *)((const unsigned char *)command + command->cmdsize);
+    }
+    if (!port_tag_map(image, end - text))
+        __builtin_trap();
+}
 #endif
 
 static void lock_map(void)

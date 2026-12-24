@@ -1,0 +1,5 @@
+k_real_math_identity_orientation_storage
+k_negative_identity4x3
+g_rasterizer_stencil_mode
+?handle_controller_input_message@c_gui_screen_pregame_lobby_campaign@@UEAA_NPEBVc_controller_input_message@@@Z
+rasterizer_device_set_sampler_filter_modes

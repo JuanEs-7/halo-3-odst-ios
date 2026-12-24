@@ -839,7 +839,7 @@ const char *gpu_backend_name(uint32_t kind);
 gpu_result gpu_backend_create(uint32_t kind, const struct s_gpu_backend_create_info *info, s_gpu_backend **out_backend);
 
 /* The backends' own creators (gpu_backend.cpp's registry). */
-#ifdef __APPLE__
+#ifdef HALO3_METAL_BACKEND /* needs its own sources; without them Apple builds draw through MoltenVK */
 gpu_result metal_gpu_backend_create(const struct s_gpu_backend_create_info *info, s_gpu_backend **out_backend);
 int port_metal_smoke(const char *metallib, const char *pack);
 #endif

@@ -19,7 +19,7 @@ struct s_backend_entry {
 };
 
 const s_backend_entry k_backends[] = {
-#if defined(__APPLE__)
+#ifdef HALO3_METAL_BACKEND
     { k_gpu_backend_metal, "metal", "metal3-pipelines.bin", metal_gpu_backend_create },
 #endif
     { k_gpu_backend_vulkan, "vulkan", "pipeline_cache.bin", vulkan_gpu_backend_create },
@@ -154,12 +154,12 @@ uint32_t gpu_renderer_requested(void)
     const char *text = getenv("ODST_RENDERER");
     if (text == 0 || text[0] == '\0' || equals_ignoring_case(text, "auto"))
         return k_gpu_renderer_auto;
-#ifdef __APPLE__
+#ifdef HALO3_METAL_BACKEND
     if (equals_ignoring_case(text, "metal")) return k_gpu_renderer_metal;
 #endif
     if (equals_ignoring_case(text, "vulkan"))
         return k_gpu_renderer_vulkan;
-#ifdef __APPLE__
+#ifdef HALO3_METAL_BACKEND
     port_write_error("renderer: ODST_RENDERER is not auto, metal or vulkan; using auto\n");
 #else
     port_write_error("renderer: ODST_RENDERER is not auto or vulkan; using auto\n");
@@ -175,7 +175,7 @@ int gpu_renderer_fallback_allowed(void)
 
 uint32_t gpu_backend_candidates(uint32_t request, uint32_t *out_kinds)
 {
-#ifdef __APPLE__
+#ifdef HALO3_METAL_BACKEND
     if (request == k_gpu_renderer_metal || request == k_gpu_renderer_auto) {
         out_kinds[0] = k_gpu_backend_metal;
         if (!gpu_renderer_fallback_allowed()) return 1;

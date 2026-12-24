@@ -1055,13 +1055,13 @@ static void find_shader_pack(const char *exe_directory, const char *data_directo
 }
 
 static port_display_mode g_display_mode;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PORT_IOS)
 static char g_android_resolution[24] = "native";
 #endif
 
 int port_display_native_size(unsigned *width, unsigned *height)
 {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PORT_IOS)
     port_display_mode mode;
     port_config_host_display_mode(&mode);
     *width = mode.width > mode.height ? mode.width : mode.height;
@@ -1074,7 +1074,7 @@ int port_display_native_size(unsigned *width, unsigned *height)
 }
 
 // Seed only the saved values. Launch overrides stay in g_config.launch and never leak into the INI.
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(PORT_IOS)
 static void first_display_defaults(void)
 {
     port_display_mode mode = g_display_mode;
@@ -1102,7 +1102,7 @@ static const char *load_or_create(void)
     unsigned int size = 0;
     unsigned long error = port_host_read_file(g_config.path, g_file, sizeof(g_file), &size);
     if (error == CONFIG_ERROR_FILE_NOT_FOUND || error == CONFIG_ERROR_PATH_NOT_FOUND) {
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(PORT_IOS)
         if (g_config.interactive)
             first_display_defaults();
 #endif
@@ -1158,7 +1158,7 @@ void port_config_init(void)
         exe_directory[0] = 0;
     if (!port_config_host_current_directory(current, sizeof(current)))
         current[0] = 0;
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(PORT_IOS)
     if (exe_directory[0] != 0 && portable_folder(exe_directory))
         copy_string(g_config.root, PORT_STORAGE_PATH, exe_directory);
     else if (current[0] != 0 && portable_folder(current))
@@ -1201,7 +1201,7 @@ void port_config_init(void)
             g_display_mode.height = width;
         }
     }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PORT_IOS)
     // Mobile defaults keep Halo 3: ODST locked at 60 FPS on phones without desktop-level overhead.
     // Explicit halo3_odst.ini and launch settings still take precedence.
     copy_string(g_config.value[PORT_SETTING_DRAW_DISTANCE], PORT_CONFIG_VALUE, "1");
@@ -1335,7 +1335,7 @@ const char *port_config_default(int setting)
 {
     if (!valid(setting))
         return "";
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PORT_IOS)
     if (setting == PORT_SETTING_RESOLUTION) return g_android_resolution;
     if (setting == PORT_SETTING_DRAW_DISTANCE) return "1";
     if (setting == PORT_SETTING_ANISOTROPY) return "0";

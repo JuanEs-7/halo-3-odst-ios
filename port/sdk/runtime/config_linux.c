@@ -9,6 +9,9 @@
 #ifdef __ANDROID__
 #include "platform_android.h"
 #include "port_window.h"
+#elif defined(PORT_IOS)
+#include "../apple/ios/platform_ios.h"
+#include "port_window.h"
 #endif
 
 
@@ -27,6 +30,8 @@ int port_config_host_config_directory(char *path, unsigned long size)
 #ifdef __ANDROID__
     const char *files = port_android_files_directory();
     int written = files ? snprintf(path, size, "%s", files) : -1;
+#elif defined(PORT_IOS)
+    int written = snprintf(path, size, "%s", port_ios_documents_directory());
 #else
     const char *xdg = getenv("XDG_CONFIG_HOME");
     int written = -1;
@@ -48,7 +53,7 @@ int port_config_host_current_directory(char *path, unsigned long size)
 
 int port_config_host_display(void)
 {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PORT_IOS)
     return port_window_pump();
 #else
     const char *wayland = getenv("WAYLAND_DISPLAY");

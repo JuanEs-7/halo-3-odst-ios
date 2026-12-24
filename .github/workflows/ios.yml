@@ -1,0 +1,47 @@
+# Builds the unsigned iOS app. Whoever installs it signs it with their own Apple ID (see port/build/ios/README.md).
+name: iOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios-port]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tools
+        run: |
+          brew install micromamba librsvg ninja cmake
+          micromamba create -y -p "$RUNNER_TEMP/llvm" -c conda-forge \
+            clang=22.1.8 clangxx=22.1.8 llvm=22.1.8 llvm-tools=22.1.8 llvmdev=22.1.8 lld=22.1.8
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install pillow fonttools unicorn
+      - name: MoltenVK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/moltenvk" && cd "$RUNNER_TEMP/moltenvk"
+          gh release download --repo KhronosGroup/MoltenVK --pattern MoltenVK-ios.tar
+          tar xf MoltenVK-ios.tar
+          framework=$(find "$PWD" -path '*dynamic*/ios-arm64/MoltenVK.framework' -type d | head -1)
+          test -n "$framework"
+          echo "MOLTENVK=$framework" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          "$RUNNER_TEMP/python/bin/python" port/build/ios/build.py --out build-ios \
+            --llvm "$RUNNER_TEMP/llvm/bin" --moltenvk "$MOLTENVK"
+      - name: ABI test
+        run: |
+          "$RUNNER_TEMP/python/bin/python" port/build/ios/abi-test/run.py \
+            "$RUNNER_TEMP/llvm/bin" build-ios/ms-retarget build-ios/abi-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Halo3ODST-iOS
+          path: |
+            build-ios/Halo3ODST.ipa
+            build-ios/Halo3ODST.map

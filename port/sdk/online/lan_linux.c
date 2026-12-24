@@ -64,7 +64,11 @@ static void socket_address(struct sockaddr_in *to, unsigned int address, unsigne
 int lan_host_open(unsigned short port, lan_host_socket *socket_out)
 {
     *socket_out = LAN_HOST_NO_SOCKET;
+#ifdef __APPLE__
+    int s = PORT_SOCKET(g_host.socket, AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_UDP);
+#else
     int s = g_host.socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_UDP);
+#endif
     if (s < 0)
         return LAN_HOST_FAILED;
     int on = 1;

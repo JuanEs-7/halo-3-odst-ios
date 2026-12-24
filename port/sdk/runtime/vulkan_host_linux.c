@@ -9,6 +9,8 @@ void *port_vk_load_library(void)
 {
 #ifdef __ANDROID__
     return dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+#elif defined(PORT_IOS)
+    return dlopen("@executable_path/Frameworks/MoltenVK.framework/MoltenVK", RTLD_NOW | RTLD_LOCAL);
 #elif defined(__APPLE__)
     return dlopen("libvulkan.1.dylib", RTLD_NOW | RTLD_LOCAL);
 #else

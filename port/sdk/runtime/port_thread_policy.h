@@ -6,7 +6,7 @@
 
 // Mobile SoCs pay a steep thermal/battery penalty for user-mode busy-spinning (especially on
 // ARM64 where YIELD is a NOP on most cores). Centralize all spin and worker-count defaults here.
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(PORT_IOS)
 #define PORT_THREAD_CONSERVE_POWER 1
 #else
 #define PORT_THREAD_CONSERVE_POWER 0

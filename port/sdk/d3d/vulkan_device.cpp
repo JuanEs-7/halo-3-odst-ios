@@ -30,6 +30,9 @@
 #include <pthread.h>
 #include <time.h>
 #endif
+#ifdef PORT_IOS
+#include "../apple/ios/platform_ios.h"
+#endif
 #ifdef __aarch64__
 #include <arm_neon.h>
 #endif
@@ -8677,7 +8680,8 @@ void desired_swapchain_extent(uint32_t *out_w, uint32_t *out_h, unsigned long *o
     port_window_extent(&win_w, &win_h, &win_rev);
     if (out_window_revision != 0)
         *out_window_revision = win_rev;
-    if (port_window_system() == PORT_WINDOW_SYSTEM_ANDROID && win_w != 0 && win_h != 0) {
+    if ((port_window_system() == PORT_WINDOW_SYSTEM_ANDROID || port_window_system() == PORT_WINDOW_SYSTEM_METAL) &&
+        win_w != 0 && win_h != 0) {
         *out_w = win_w;
         *out_h = win_h;
         return;
@@ -9316,7 +9320,7 @@ extern "C" void *port_find_companion(const char *path, int original,
 
 s_shader_pack *companion_pack(s_shader_pack *selected)
 {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PORT_IOS)
     (void)selected;
     return nullptr;
 #else
@@ -9474,7 +9478,7 @@ int PORT_MS_ABI port_vulkan_device_startup(unsigned int back_buffer_width, unsig
         const char *explicit_pack = getenv("ODST_SHADER_PACK");
         const char *path = explicit_pack && *explicit_pack ? explicit_pack : 0;
         const bool discover_abi6 =
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PORT_IOS)
             false;
 #else
             kind == k_gpu_backend_vulkan && path == 0;
@@ -9704,7 +9708,7 @@ int PORT_MS_ABI port_vulkan_device_startup(unsigned int back_buffer_width, unsig
     const uint32_t alignment = g_gpu->caps.uniform_offset_alignment;
     if (alignment > g_uniform_alignment && alignment <= 4096u)
         g_uniform_alignment = alignment;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(PORT_IOS)
     const bool compact_ring = true;
 #else
     const uint64_t dev_vram = g_vk ? gpu_fp_device_local_bytes(g_vk) : 0ull;
@@ -13296,6 +13300,8 @@ static void pump_present_window()
 {
 #ifdef __ANDROID__
     if (g_window) port_android_window_wait(1);
+#elif defined(PORT_IOS)
+    if (g_window) port_ios_window_wait(); // iOS ends an app that uses the GPU in the background
 #endif
     if (g_window && !__atomic_load_n(&g_window_closed, __ATOMIC_ACQUIRE) && !port_window_pump())
         window_close_and_exit("the window was closed; exiting\n");
@@ -13672,7 +13678,8 @@ void PORT_MS_ABI port_vk_present(const void *front_buffer)
         // a live setting changed (Start Menu > Settings) or Wayland resized/toggled mode: remake the swapchain as needed
         const unsigned long revision = port_config_revision();
         unsigned long win_revision = g_swapchain_window_revision;
-        if (port_window_system() == PORT_WINDOW_SYSTEM_WAYLAND || port_window_system() == PORT_WINDOW_SYSTEM_ANDROID)
+        if (port_window_system() == PORT_WINDOW_SYSTEM_WAYLAND || port_window_system() == PORT_WINDOW_SYSTEM_ANDROID ||
+            port_window_system() == PORT_WINDOW_SYSTEM_METAL)
             port_window_extent(0, 0, &win_revision);
         bool recreate = win_revision != g_swapchain_window_revision;
         if (revision != g_swapchain_revision) {
@@ -13868,6 +13875,8 @@ uint32_t PORT_MS_ABI port_vk_vertical_blank_rate(int clock_thread)
 {
 #ifdef __ANDROID__
     if (clock_thread && g_window) port_android_window_wait(0);
+#elif defined(PORT_IOS)
+    if (clock_thread && g_window) port_ios_window_wait();
 #else
     (void)clock_thread;
 #endif
@@ -20928,6 +20937,9 @@ void xe_key_cache_load(const char *pack)
 #ifdef __ANDROID__
     const uint32_t menu_size = port_android_read_asset(menu_file, file, capacity);
     if (menu_size) xe_key_cache_add(*file, menu_size, true);
+#elif defined(PORT_IOS)
+    const uint32_t menu_size = port_ios_read_asset(menu_file, file, capacity);
+    if (menu_size) xe_key_cache_add(*file, menu_size, true);
 #elif !defined(__APPLE__)
     char menu_path[PORT_STORAGE_PATH];
     for (unsigned i = 0; i < 2; ++i) {
@@ -20948,6 +20960,12 @@ void xe_key_cache_load(const char *pack)
 #ifdef __ANDROID__
     if (!shader_pack_is_xenos(g_replay_pack) || g_xe_replay.count == g_prewarm.menu_count) {
         const uint32_t size = port_android_read_asset(g_xe_key_file, file, capacity);
+        if (size != 0)
+            xe_key_cache_add(*file, size, true);
+    }
+#elif defined(PORT_IOS)
+    if (!shader_pack_is_xenos(g_replay_pack) || g_xe_replay.count == g_prewarm.menu_count) {
+        const uint32_t size = port_ios_read_asset(g_xe_key_file, file, capacity);
         if (size != 0)
             xe_key_cache_add(*file, size, true);
     }

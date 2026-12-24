@@ -1,0 +1,2 @@
+# The app's entry point is UIKit's. The game's is called by port/sdk/apple/ios/main_ios.c.
+main port_game_main

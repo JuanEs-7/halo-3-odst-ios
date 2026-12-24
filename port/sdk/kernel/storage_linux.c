@@ -3,6 +3,9 @@
 #include "storage.h"
 #include "storage_host.h"
 
+#ifdef PORT_IOS
+#include "../apple/ios/platform_ios.h"
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -42,6 +45,9 @@ int port_host_executable_directory(char *path, unsigned long size)
     const char *directory = port_android_content_directory();
     int n = directory ? snprintf(path, size, "%s", directory) : -1;
     return n > 0 && (unsigned long)n < size;
+#elif defined(PORT_IOS)
+    int n = snprintf(path, size, "%s", port_ios_documents_directory());
+    return n > 0 && (unsigned long)n < size;
 #else
     if (size < 2)
         return 0;
@@ -71,6 +77,11 @@ static int port_host_data_subdirectory(char *path, unsigned long size, const cha
         else
             written = snprintf(path, size, "%s/%s", directory, suffix);
     }
+    return written > 0 && (unsigned long)written < size;
+#elif defined(PORT_IOS)
+    // The game's data sits at the top of Documents, where the Files app shows it.
+    const int own = strcmp(suffix, "halo3-odst") == 0;
+    int written = snprintf(path, size, "%s%s%s", port_ios_documents_directory(), own ? "" : "/", own ? "" : suffix);
     return written > 0 && (unsigned long)written < size;
 #else
     const char *xdg = getenv("XDG_DATA_HOME");

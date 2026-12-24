@@ -95,6 +95,17 @@ extern "C" VkResult vulkan_surface_create_android(s_vulkan_backend *backend, voi
                            "vkCreateAndroidSurfaceKHR");
 }
 
+extern "C" VkResult vulkan_surface_create_metal(s_vulkan_backend *backend, void *layer)
+{
+    if (!layer || !surface_available(backend, k_vulkan_window_system_metal, backend->vk.vkCreateMetalSurfaceEXT != 0))
+        return VK_ERROR_INITIALIZATION_FAILED;
+    VkMetalSurfaceCreateInfoEXT create = {};
+    create.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
+    create.pLayer = layer;
+    return surface_created(backend, backend->vk.vkCreateMetalSurfaceEXT(backend->instance, &create, 0, &backend->surface),
+                           "vkCreateMetalSurfaceEXT");
+}
+
 extern "C" VkResult vulkan_surface_create_headless(s_vulkan_backend *backend)
 {
     if (!surface_available(backend, k_vulkan_window_system_headless,
