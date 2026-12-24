@@ -157,7 +157,13 @@ inline const char *requirement(const s_device_features &f, const VkPhysicalDevic
     if (!abi) return nullptr;
     if (abi == performance) {
         // Compacted cleanroom varyings occupy locations 0..15 (<= 64 components, the Vulkan 1.0/1.1 spec minimum).
-        if (l.maxVertexOutputComponents < 64 || l.maxFragmentInputComponents < 64)
+        // The iOS simulator reports a GPU of 2014 (60 of them), but draws with the Mac's.
+#if defined(PORT_IOS) && TARGET_OS_SIMULATOR
+        constexpr uint32_t varyings = 60;
+#else
+        constexpr uint32_t varyings = 64;
+#endif
+        if (l.maxVertexOutputComponents < varyings || l.maxFragmentInputComponents < varyings)
             return "64 vertex output and fragment input components for Performance shaders";
         if (l.maxPerStageDescriptorSampledImages < 17) return "17 sampled images per Performance shader stage";
         return nullptr;
