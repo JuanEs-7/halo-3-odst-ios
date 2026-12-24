@@ -1,5 +1,5 @@
-// port/sdk/apple/ios: reads the player's Halo 3: ODST Campaign Disc 1 image (XDVDFS, as Xdvdfs.java and DiscImport.java
-// do on Android). Everything lands in a staging folder first and is moved into place only once whole, so an import cut
+// port/sdk/apple/ios: reads the player's Halo 3: ODST Campaign Disc 1 (XDVDFS, as Xdvdfs.java and DiscImport.java do on
+// Android), either as an image or as the copy an Xbox 360 makes when it installs a disc to a USB drive. Everything lands in a staging folder first and is moved into place only once whole, so an import cut
 // short never leaves a half-written map behind.
 #include "platform_ios.h"
 
@@ -23,8 +23,14 @@ typedef struct {
     unsigned long long offset, size;
 } disc_file;
 
+// An installed disc is a header file and, in a folder named after it plus ".data", the disc's sectors in fragments.
+// Each fragment holds a 4 KB table of hashes, then groups of another such table and 0x198 sectors.
+enum { k_hashes = 0x1000, k_group = 0x198, k_groups = 0xcb, k_fragment = k_group * k_groups, k_most_fragments = 128 };
+
 typedef struct {
-    int descriptor;
+    int files_open, installed;
+    int descriptors[k_most_fragments]; // one for an image
+    unsigned long long first; // an installed disc: the sector its data starts with
     unsigned long long length, base;
     disc_file *files;
     unsigned count, nodes;
@@ -54,6 +60,28 @@ static int read_at(int descriptor, void *buffer, size_t size, unsigned long long
         if (n <= 0)
             return 0;
         done += (size_t)n;
+    }
+    return 1;
+}
+
+static int read_disc(const disc *d, void *buffer, size_t size, unsigned long long offset)
+{
+    if (!d->installed)
+        return read_at(d->descriptors[0], buffer, size, offset);
+    for (size_t done = 0; done < size;) {
+        const unsigned long long at = offset + done, sector = at / k_sector;
+        if (sector < d->first)
+            return 0;
+        const unsigned long long fragment = (sector - d->first) / k_fragment;
+        const unsigned in = (unsigned)((sector - d->first) % k_fragment), skip = (unsigned)(at % k_sector);
+        size_t run = (size_t)(k_group - in % k_group) * k_sector - skip; // up to the next table
+        if (run > size - done)
+            run = size - done;
+        if (fragment >= (unsigned)d->files_open ||
+            !read_at(d->descriptors[fragment], (char *)buffer + done, run,
+                     2ull * k_hashes + (unsigned long long)in * k_sector + (unsigned long long)(in / k_group) * k_hashes + skip))
+            return 0;
+        done += run;
     }
     return 1;
 }
@@ -101,7 +129,7 @@ static int read_directory(disc *d, const char *prefix, unsigned long long sector
     int ok = table && visited && pending;
     if (!ok)
         fail(d, "Out of memory.", 0);
-    else if (!(ok = read_at(d->descriptor, table, size, offset)))
+    else if (!(ok = read_disc(d, table, size, offset)))
         fail(d, "The disc image is incomplete.", 0);
     unsigned waiting = 0;
     if (ok)
@@ -163,15 +191,18 @@ static int find_partition(disc *d)
 {
     static const char magic[] = "MICROSOFT*XBOX*MEDIA";
     static const unsigned long long bases[] = { 0, 0x0fd90000, 0x02080000, 0x18300000 };
-    for (unsigned i = 0; i < 4; i++) {
+    for (unsigned i = 0; i < (d->installed ? 2 : 4); i++) {
+        // An installed disc's volume descriptor is the first sector there is, or the usual one.
+        const unsigned long long at = d->installed ? (d->first + i * 32) * k_sector : bases[i] + 32 * k_sector;
         unsigned char header[k_sector];
-        if (bases[i] + 33 * k_sector > d->length || !read_at(d->descriptor, header, k_sector, bases[i] + 32 * k_sector) ||
-            memcmp(header, magic, 20) != 0 || memcmp(header + 0x7ec, magic, 20) != 0)
+        if (at + k_sector > d->length || !read_disc(d, header, k_sector, at) || memcmp(header, magic, 20) != 0 ||
+            (!d->installed && memcmp(header + 0x7ec, magic, 20) != 0))
             continue;
-        d->base = bases[i];
+        d->base = d->installed ? 0 : bases[i];
         return read_directory(d, "", le32(header + 20), le32(header + 24), 0);
     }
-    return fail(d, "No Xbox game partition found. Choose an uncompressed Xbox 360 disc ISO.", 0);
+    return fail(d, d->installed ? "That Xbox 360 copy is damaged or incomplete."
+                                : "No Xbox game partition found. Choose an uncompressed Xbox 360 disc ISO.", 0);
 }
 
 static int has(const disc *d, const char *path)
@@ -233,7 +264,7 @@ static int copy_file(disc *d, const disc_file *from, const char *to, char *buffe
     for (unsigned long long done = 0; ok && done < from->size;) {
         const unsigned long long left = from->size - done;
         const size_t size = left < k_copy ? (size_t)left : k_copy;
-        if (!read_at(d->descriptor, buffer, size, from->offset + done))
+        if (!read_disc(d, buffer, size, from->offset + done))
             ok = fail(d, "Cannot read from the disc image: ", from->path);
         for (size_t put = 0; ok && put < size;) {
             const ssize_t n = write(file, buffer + put, size - put);
@@ -295,7 +326,8 @@ void port_ios_import_recover(const char *root)
         drain(stage, access(marker, F_OK) == 0 ? root : 0);
 }
 
-static int install(disc *d, const char *root, port_ios_progress progress, void *context)
+// Whether this is the disc the game needs.
+static int identify(disc *d)
 {
     if (has(d, "maps/005_intro.map"))
         return fail(d, "This is a Halo 3 disc. Choose Halo 3: ODST Campaign Disc 1.", 0);
@@ -305,6 +337,11 @@ static int install(disc *d, const char *root, port_ios_progress progress, void *
     for (unsigned i = 0; i < 3; i++)
         if (!has(d, required[i]))
             return fail(d, "This is not Halo 3: ODST Campaign Disc 1. Missing ", required[i]);
+    return 1;
+}
+
+static int install(disc *d, const char *root, port_ios_progress progress, void *context)
+{
     unsigned long long total = 0, done = 0;
     for (unsigned i = 0; i < d->count; i++)
         total += d->files[i].size;
@@ -349,20 +386,119 @@ static int install(disc *d, const char *root, port_ios_progress progress, void *
     return ok;
 }
 
-int port_ios_import_disc(int descriptor, const char *root, port_ios_progress progress, void *context,
+static void close_disc(disc *d)
+{
+    for (int i = 0; i < d->files_open; i++)
+        close(d->descriptors[i]);
+    for (unsigned i = 0; i < d->count; i++)
+        free(d->files[i].path);
+    free(d->files);
+    d->files = 0;
+    d->files_open = d->installed = 0;
+    d->count = d->nodes = 0;
+    d->first = d->length = d->base = 0;
+}
+
+static int open_image(disc *d, const char *path)
+{
+    struct stat info;
+    const int file = open(path, O_RDONLY);
+    if (file < 0)
+        return fail(d, "Cannot open the disc image.", 0);
+    d->descriptors[d->files_open++] = file;
+    if (fstat(file, &info) != 0 || !S_ISREG(info.st_mode))
+        return fail(d, "Cannot read the disc image.", 0);
+    d->length = (unsigned long long)info.st_size;
+    return find_partition(d) && identify(d);
+}
+
+// data is the ".data" folder, beside its header file.
+static int open_installed(disc *d, const char *data)
+{
+    unsigned char header[0x3ad];
+    char path[k_path * 2];
+    snprintf(path, sizeof(path), "%.*s", (int)(strlen(data) - 5), data);
+    const int file = open(path, O_RDONLY);
+    const int whole = file >= 0 && read_at(file, header, sizeof(header), 0);
+    if (file >= 0)
+        close(file);
+    if (!whole)
+        return fail(d, "The file beside the .data folder is missing. Copy the folder that holds both.", 0);
+    const unsigned long long count = be32(header + 0x39d);
+    if ((memcmp(header, "CON ", 4) != 0 && memcmp(header, "LIVE", 4) != 0 && memcmp(header, "PIRS", 4) != 0) ||
+        be32(header + 0x3a9) != 1 || count == 0 || count > k_most_fragments)
+        return fail(d, "That is not a disc installed by an Xbox 360.", 0);
+    d->installed = 1;
+    // The descriptor counts in pairs of sectors. With its "enhanced" layout the volume descriptor comes just before.
+    const unsigned long long start = 2ull * (header[0x395] | (unsigned)header[0x396] << 8 | (unsigned)header[0x397] << 16);
+    const unsigned enhanced = header[0x391] & 0x40 ? 2 : 0;
+    if (start < enhanced)
+        return fail(d, "That Xbox 360 copy is damaged or incomplete.", 0);
+    d->first = start - enhanced;
+    unsigned long long sectors = 0;
+    for (unsigned i = 0; i < count; i++) {
+        struct stat info;
+        snprintf(path, sizeof(path), "%s/Data%04u", data, i);
+        const int fragment = open(path, O_RDONLY);
+        if (fragment < 0)
+            return fail(d, "The Xbox 360 copy is incomplete. Missing ", strrchr(path, '/') + 1);
+        d->descriptors[d->files_open++] = fragment;
+        const unsigned long long group = k_hashes + (unsigned long long)k_group * k_sector;
+        const unsigned long long size = fstat(fragment, &info) == 0 ? (unsigned long long)info.st_size : 0;
+        const unsigned long long groups = size > k_hashes ? size - k_hashes : 0, rest = groups % group;
+        const unsigned long long held = groups / group * k_group + (rest > k_hashes ? (rest - k_hashes) / k_sector : 0);
+        if (held > k_fragment || (held < k_fragment && i + 1 < count))
+            return fail(d, "The Xbox 360 copy is incomplete: ", strrchr(path, '/') + 1);
+        sectors += held;
+    }
+    d->length = (d->first + sectors) * k_sector;
+    return find_partition(d) && identify(d);
+}
+
+// Looks through folder, which may be a whole USB drive with other games on it. Leaves the right disc open.
+static int open_folder(disc *d, const char *folder, int depth, int *found)
+{
+    DIR *listing = opendir(folder);
+    if (!listing)
+        return fail(d, "Cannot open that folder.", 0);
+    int ok = 0;
+    for (struct dirent *entry; !ok && (entry = readdir(listing)) != 0;) {
+        char path[k_path];
+        struct stat info;
+        const size_t length = strlen(entry->d_name);
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0 ||
+            (size_t)snprintf(path, sizeof(path), "%s/%s", folder, entry->d_name) >= sizeof(path) ||
+            lstat(path, &info) != 0 || !S_ISDIR(info.st_mode))
+            continue;
+        if (length > 5 && strcmp(entry->d_name + length - 5, ".data") == 0) {
+            *found = 1;
+            ok = open_installed(d, path);
+            if (!ok)
+                close_disc(d);
+        } else if (depth < 6) {
+            ok = open_folder(d, path, depth + 1, found);
+        }
+    }
+    closedir(listing);
+    return ok;
+}
+
+int port_ios_import_disc(const char *path, const char *root, port_ios_progress progress, void *context,
                          char *error, unsigned long error_size)
 {
-    disc d = { .descriptor = descriptor, .error = error, .error_size = error_size };
+    disc d = { .error = error, .error_size = error_size };
     struct stat info;
     port_ios_import_recover(root);
-    int ok = fstat(descriptor, &info) == 0 && S_ISREG(info.st_mode);
-    if (!ok)
-        fail(&d, "Cannot read the disc image.", 0);
-    d.length = ok ? (unsigned long long)info.st_size : 0;
-    ok = ok && find_partition(&d) && install(&d, root, progress, context);
-    for (unsigned i = 0; i < d.count; i++)
-        free(d.files[i].path);
-    free(d.files);
+    int ok, found = 0;
+    if (stat(path, &info) == 0 && S_ISDIR(info.st_mode)) {
+        ok = open_folder(&d, path, 0, &found);
+        if (!ok && !found)
+            fail(&d, "No Xbox 360 copy found there. Choose the folder that holds the game's file and its .data folder.", 0);
+    } else {
+        ok = open_image(&d, path);
+    }
+    ok = ok && install(&d, root, progress, context);
+    close_disc(&d);
     return ok;
 }
 

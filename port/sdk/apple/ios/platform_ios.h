@@ -60,8 +60,9 @@ void port_ios_audio_set_active(int active);
 
 // Returns 0 to cancel. total is in bytes.
 typedef int (*port_ios_progress)(void *context, const char *file, unsigned long long done, unsigned long long total);
-// Copies the game's files out of an Xbox 360 disc image into root. Returns 1, or 0 with a message in error.
-int port_ios_import_disc(int descriptor, const char *root, port_ios_progress progress, void *context,
+// Copies the game's files into root out of path: an Xbox 360 disc image, or a folder with a disc that a console installed
+// to a USB drive. Returns 1, or 0 with a message in error.
+int port_ios_import_disc(const char *path, const char *root, port_ios_progress progress, void *context,
                          char *error, unsigned long error_size);
 // Finishes or clears away an import that was cut short.
 void port_ios_import_recover(const char *root);

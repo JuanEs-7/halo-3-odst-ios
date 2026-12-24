@@ -8,7 +8,6 @@
 #import "controls_ios.h"
 #include "platform_ios.h"
 
-#include <fcntl.h>
 #include <unistd.h>
 
 static NSString *const k_pack = @"odst_shaders_performance.pack"; // DiscImport.java's name for it
@@ -105,7 +104,7 @@ static NSString *pack_path(void) { return [documents() stringByAppendingPathComp
 @implementation SetupController {
     UILabel *_status;
     UIProgressView *_progress;
-    UIButton *_disc, *_download, *_file, *_play;
+    UIButton *_disc, *_copy, *_download, *_file, *_play;
     BOOL _busy, _picking_pack;
 }
 
@@ -129,10 +128,11 @@ static NSString *pack_path(void) { return [documents() stringByAppendingPathComp
     _status.textAlignment = NSTextAlignmentCenter;
     _progress = [UIProgressView new];
     _disc = [self button:say(@"Import Campaign Disc 1 (ISO)", @"Importar el Disco 1 de campaña (ISO)") action:@selector(chooseDisc)];
+    _copy = [self button:say(@"Import Xbox 360 copy (folder)", @"Importar copia de Xbox 360 (carpeta)") action:@selector(chooseCopy)];
     _download = [self button:say(@"Download shader pack", @"Descargar los shaders") action:@selector(downloadPack)];
     _file = [self button:say(@"Shader pack from Files", @"Shaders desde Archivos") action:@selector(choosePack)];
     _play = [self button:say(@"Play", @"Jugar") action:@selector(play)];
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_status, _progress, _disc, _download, _file, _play]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_status, _progress, _disc, _copy, _download, _file, _play]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 12;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -152,14 +152,16 @@ static NSString *pack_path(void) { return [documents() stringByAppendingPathComp
 {
     const BOOL game = port_ios_import_complete(documents().fileSystemRepresentation);
     const BOOL pack = port_ios_shader_pack_valid(pack_path().fileSystemRepresentation);
-    _disc.hidden = game;
+    _disc.hidden = _copy.hidden = game;
     _download.hidden = _file.hidden = pack;
     _progress.hidden = !_busy;
     _play.enabled = game && pack && !_busy;
-    _disc.enabled = _download.enabled = _file.enabled = !_busy;
+    _disc.enabled = _copy.enabled = _download.enabled = _file.enabled = !_busy;
     if (!message)
-        message = !game ? say(@"Choose the ISO of your own copy of Halo 3: ODST (Campaign Disc 1). About 7 GB will be copied.",
-                              @"Elige la ISO de tu propia copia de Halo 3: ODST (Disco 1, campaña). Se copiarán unos 7 GB.")
+        message = !game ? say(@"Choose your own copy of Halo 3: ODST (Campaign Disc 1): an ISO, or the folder with the disc as an "
+                              @"Xbox 360 installed it to a USB drive. About 7 GB will be copied.",
+                              @"Elige tu propia copia de Halo 3: ODST (Disco 1, campaña): una ISO, o la carpeta con el disco "
+                              @"instalado por una Xbox 360 en un USB. Se copiarán unos 7 GB.")
                 : !pack ? say(@"The Performance shader pack is missing.", @"Falta el paquete de shaders Performance.")
                         : say(@"Ready.", @"Todo listo.");
     _status.text = message;
@@ -182,14 +184,15 @@ static NSString *pack_path(void) { return [documents() stringByAppendingPathComp
     });
 }
 
-- (void)chooseDisc { [self pick:NO]; }
-- (void)choosePack { [self pick:YES]; }
+- (void)chooseDisc { [self pick:UTTypeItem pack:NO]; }
+- (void)chooseCopy { [self pick:UTTypeFolder pack:NO]; }
+- (void)choosePack { [self pick:UTTypeItem pack:YES]; }
 
-- (void)pick:(BOOL)pack
+- (void)pick:(UTType *)type pack:(BOOL)pack
 {
     _picking_pack = pack;
     UIDocumentPickerViewController *picker =
-        [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeItem] asCopy:NO];
+        [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[type] asCopy:NO];
     picker.delegate = self;
     [self presentViewController:picker animated:YES completion:nil];
 }
@@ -233,16 +236,10 @@ static int import_progress(void *context, const char *file, unsigned long long d
     NSError *error = nil;
     // The coordinator fetches the file first when it is kept in iCloud Drive or by another app.
     [[NSFileCoordinator new] coordinateReadingItemAtURL:url options:0 error:&error byAccessor:^(NSURL *readable) {
-        const int file = open(readable.fileSystemRepresentation, O_RDONLY);
-        if (file < 0) {
-            problem = say(@"Cannot open that file.", @"No se puede abrir ese archivo.");
-            return;
-        }
         char text[512] = "";
-        if (!port_ios_import_disc(file, documents().fileSystemRepresentation, import_progress, (__bridge void *)self, text,
-                                  sizeof(text)))
+        if (!port_ios_import_disc(readable.fileSystemRepresentation, documents().fileSystemRepresentation, import_progress,
+                                  (__bridge void *)self, text, sizeof(text)))
             problem = @(text);
-        close(file);
     }];
     return problem ?: error.localizedDescription;
 }

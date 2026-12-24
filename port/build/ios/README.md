@@ -25,8 +25,9 @@ device. No game data is included: the app imports the player's own Campaign Disc
 The `.ipa` is not signed. AltStore, SideStore or Sideloadly install it with a free Apple ID (it then has to be renewed
 every seven days). The entitlements ask for a higher memory limit; a signing service may drop them.
 
-At first start the app asks for the ISO and for `odst_shaders_performance.pack`, which it can download from the
-project's releases. Settings are in `halo3_odst.ini` and the log in `odst_log.txt`, both in the app's folder in Files.
+At first start the app asks for the game and for `odst_shaders_performance.pack`, which it can download from the
+project's releases. The game is an ISO, or the folder an Xbox 360 makes when it installs the disc to a USB drive
+(Game Details, Install): a file named with letters and digits, beside a folder of the same name ending in `.data`. Settings are in `halo3_odst.ini` and the log in `odst_log.txt`, both in the app's folder in Files.
 
 ## Not done
 
