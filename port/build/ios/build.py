@@ -269,6 +269,7 @@ def package(out, program, moltenvk, simulator):
         info = plistlib.load(file)
     version = subprocess.run(['git', '-C', REPO, 'rev-list', '--count', 'HEAD'], stdout=subprocess.PIPE, text=True).stdout
     info['CFBundleVersion'] = version.strip() or '1'
+    info['CFBundleShortVersionString'] = '1.0.' + info['CFBundleVersion']  # SideStore offers an update when it grows
     info['DTPlatformName'] = SDK
     with open(os.path.join(app, 'Info.plist'), 'wb') as file:
         plistlib.dump(info, file, fmt=plistlib.FMT_BINARY)

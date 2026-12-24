@@ -80,3 +80,28 @@ jobs:
           path: |
             /Volumes/odst/source/build-ios/Halo3ODST.ipa
             /Volumes/odst/source/build-ios/Halo3ODST.map
+      - name: Publish to SideFeed
+        if: matrix.target == 'device'
+        working-directory: /Volumes/odst/source
+        env:
+          SIDEFEED_URL: ${{ secrets.SIDEFEED_URL }}
+          SIDEFEED_UPLOAD_KEY: ${{ secrets.SIDEFEED_UPLOAD_KEY }}
+        run: |
+          if [ -z "$SIDEFEED_URL" ] || [ -z "$SIDEFEED_UPLOAD_KEY" ]; then
+            echo "SIDEFEED_URL or SIDEFEED_UPLOAD_KEY is not set: nothing published."
+            exit 0
+          fi
+          rsvg-convert -w 1024 -h 1024 --background-color '#0a0f1c' -o "$RUNNER_TEMP/icon.png" port/packaging/halo3-odst.svg
+          value() { /usr/libexec/PlistBuddy -c "Print :$1" build-ios/Payload/Halo3ODST.app/Info.plist; }
+          curl -fsS -X POST "${SIDEFEED_URL%/}/v1/publish" \
+            -H "X-Upload-Key: $SIDEFEED_UPLOAD_KEY" \
+            -F "ipa=@build-ios/Halo3ODST.ipa" \
+            -F "icon=@$RUNNER_TEMP/icon.png" \
+            --form-string "version=$(value CFBundleShortVersionString)" \
+            --form-string "build_version=$(value CFBundleVersion)" \
+            --form-string "bundle_id=$(value CFBundleIdentifier)" \
+            --form-string "app_name=Halo 3: ODST" \
+            --form-string "developer_name=Halo 3: ODST port (Personal)" \
+            --form-string "min_os_version=$(value MinimumOSVersion)" \
+            --form-string "release_notes=$(git log -1 --pretty=%s)" > /dev/null
+          echo "Published version $(value CFBundleShortVersionString)."
